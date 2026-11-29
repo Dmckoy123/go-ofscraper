@@ -63,6 +63,17 @@ docker build -t gofscraper .
 docker run -v ./config:/root/.config/gofscraper -v ./data:/root/Data/ofscraper gofscraper scraper
 ```
 
+## Local browser diagnostics
+
+A loopback-only browser interface can check an account connection without
+exposing the authentication file to the browser. It is **not** a complete
+scraper or a paywall test. See [Local diagnostics](docs/LOCAL_DIAGNOSTICS.md)
+for setup, security boundaries, and current limitations.
+
+```bash
+gofscraper serve
+```
+
 ## Authentication
 
 GoFScraper requires OnlyFans authentication credentials. Create an auth file at `~/.config/gofscraper/auth.json`:
