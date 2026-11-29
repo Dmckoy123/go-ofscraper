@@ -1,0 +1,199 @@
+// Package localweb exposes a small loopback-only diagnostic interface.
+package localweb
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"gofscraper/internal/auth"
+	gohttp "gofscraper/internal/http"
+)
+
+const meURL = "https://onlyfans.com/api2/v2/users/me"
+
+// Server never accepts credentials from the browser or an arbitrary upstream URL.
+type Server struct {
+	address     string
+	credentials *auth.Data
+	rules       *auth.SignatureParams
+	session     sessionClient
+}
+
+type sessionClient interface {
+	Do(context.Context, *gohttp.Request) (*gohttp.Response, error)
+	Close() error
+}
+
+// New loads credentials and optional signing rules from local files. An absent
+// auth file is allowed so the status page can explain how to configure it.
+func New(address, authPath, rulesPath string) (*Server, error) {
+	var credentials *auth.Data
+	data, err := auth.ReadAuthFile(authPath)
+	if err == nil {
+		if err = auth.Validate(data); err != nil {
+			return nil, fmt.Errorf("invalid auth file: %w", err)
+		}
+		credentials = data
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read auth file: %w", err)
+	}
+
+	var rules *auth.SignatureParams
+	if rulesPath != "" {
+		rules, err = readRules(rulesPath)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &Server{address: address, credentials: credentials, rules: rules, session: gohttp.New(credentials)}, nil
+}
+
+// readRules reads a locally supplied dynamic-rule JSON file. No third-party
+// rule service is contacted by this server.
+func readRules(path string) (*auth.SignatureParams, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open signing rules: %w", err)
+	}
+	defer f.Close()
+	var raw struct {
+		StaticParam      string `json:"static_param"`
+		Format           string `json:"format"`
+		ChecksumConstant int    `json:"checksum_constant"`
+		ChecksumIndexes  []int  `json:"checksum_indexes"`
+	}
+	if err := json.NewDecoder(io.LimitReader(f, 1024*1024)).Decode(&raw); err != nil {
+		return nil, fmt.Errorf("read signing rules: %w", err)
+	}
+	if raw.StaticParam == "" || raw.Format == "" || len(raw.ChecksumIndexes) == 0 {
+		return nil, fmt.Errorf("signing rules missing required fields")
+	}
+	for _, i := range raw.ChecksumIndexes {
+		if i < 0 || i >= 40 {
+			return nil, fmt.Errorf("invalid signing checksum index")
+		}
+	}
+	return &auth.SignatureParams{StaticParam: raw.StaticParam, Format: raw.Format, ChecksumConstant: raw.ChecksumConstant, ChecksumIndexes: raw.ChecksumIndexes}, nil
+}
+
+// Listen binds only to IPv4 loopback, including when port zero is requested.
+func Listen(port string, authPath, rulesPath string) error {
+	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", port))
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	s, err := New(listener.Addr().String(), authPath, rulesPath)
+	if err != nil {
+		return err
+	}
+	defer s.session.Close()
+	fmt.Printf("Local diagnostics: http://%s/\n", listener.Addr())
+	server := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	return server.Serve(listener)
+}
+
+// Handler rejects DNS-rebinding hostnames and cross-origin requests. Browser
+// actions are POST-only and require an exact same-origin Origin header.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", s.index)
+	mux.HandleFunc("/app.js", s.script)
+	mux.HandleFunc("/api/status", s.status)
+	mux.HandleFunc("/api/check", s.check)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+		if r.Host != s.address {
+			http.Error(w, "invalid host", http.StatusForbidden)
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+s.address {
+			http.Error(w, "invalid origin", http.StatusForbidden)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = io.WriteString(w, indexHTML)
+}
+func (s *Server) script(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	_, _ = io.WriteString(w, appJS)
+}
+func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"auth_loaded": s.credentials != nil, "rules_loaded": s.rules != nil})
+}
+func (s *Server) check(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.Header.Get("Origin") != "http://"+s.address || r.Header.Get("X-Local-Request") != "1" {
+		http.Error(w, "same-origin request required", http.StatusForbidden)
+		return
+	}
+	if s.credentials == nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "No auth file was loaded; configure it and restart."})
+		return
+	}
+	req := gohttp.NewRequest(meURL)
+	if s.rules != nil {
+		req.Headers["user-id"] = s.credentials.UserID
+		auth.CreateSign(meURL, req.Headers, *s.rules)
+	}
+	resp, err := s.session.Do(r.Context(), req)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "OnlyFans request failed; check network connectivity."})
+		return
+	}
+	defer resp.Close()
+	if !resp.IsOK() {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": fmt.Sprintf("OnlyFans returned HTTP %d. Authentication or signing rules may be outdated.", resp.StatusCode)})
+		return
+	}
+	var profile struct {
+		ID       json.Number `json:"id"`
+		Name     string      `json:"name"`
+		Username string      `json:"username"`
+	}
+	decoder := json.NewDecoder(io.LimitReader(resp.Body, 1024*1024))
+	decoder.UseNumber()
+	if err := decoder.Decode(&profile); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "OnlyFans returned an invalid profile response."})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": string(profile.ID), "name": profile.Name, "username": profile.Username})
+}
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}

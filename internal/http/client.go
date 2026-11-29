@@ -13,7 +13,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gofscraper/internal/auth"
@@ -33,8 +36,8 @@ type SessionManager struct {
 	mu        sync.RWMutex
 
 	// Request counters for stats.
-	totalRequests int64
-	failedRequests int64
+	totalRequests  atomic.Int64
+	failedRequests atomic.Int64
 }
 
 // New creates a SessionManager with the given auth credentials.
@@ -53,7 +56,18 @@ func New(authData *auth.Data) *SessionManager {
 
 	client := &http.Client{
 		Transport: transport,
-		Timeout:   time.Duration(env.ConnectTimeout()) * time.Second,
+		Timeout:   env.ConnectTimeout(),
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			// Never forward a session or custom authentication headers on a redirect.
+			// Even a same-host redirect needs a new request signature.
+			if len(via) > 0 && isAuthOrigin(via[0].URL) {
+				return http.ErrUseLastResponse
+			}
+			if len(via) >= 10 {
+				return fmt.Errorf("too many redirects")
+			}
+			return nil
+		},
 	}
 
 	return &SessionManager{
@@ -62,6 +76,12 @@ func New(authData *auth.Data) *SessionManager {
 		rateLimit: NewRateLimiter(env.RateLimitEnabled()),
 		sleeper:   NewAdaptiveSleeper(),
 	}
+}
+
+// isAuthOrigin deliberately excludes subdomains and non-standard ports.
+func isAuthOrigin(u *url.URL) bool {
+	return u != nil && strings.EqualFold(u.Scheme, "https") &&
+		strings.EqualFold(u.Hostname(), "onlyfans.com") && (u.Port() == "" || u.Port() == "443") && u.User == nil
 }
 
 // Do executes an HTTP request with auth headers, rate limiting, and retry.
@@ -87,29 +107,27 @@ func (sm *SessionManager) Do(ctx context.Context, req *Request) (*Response, erro
 		return nil, fmt.Errorf("failed to build request: %w", err)
 	}
 
-	// Inject auth headers.
-	sm.mu.RLock()
-	if sm.authData != nil {
-		auth.AddAuthHeaders(req.Headers, sm.authData)
-	}
-	sm.mu.RUnlock()
-
-	// Apply headers to the http.Request.
+	// Copy caller headers rather than mutating the reusable Request. Credentials
+	// are scoped to the exact HTTPS OnlyFans origin, never media or custom hosts.
 	for k, v := range req.Headers {
 		httpReq.Header.Set(k, v)
 	}
-
-	// Set cookies.
-	if sm.authData != nil {
-		httpReq.Header.Set("Cookie", auth.MakeCookies(sm.authData))
+	sm.mu.RLock()
+	if sm.authData != nil && isAuthOrigin(httpReq.URL) {
+		headers := make(map[string]string)
+		auth.AddAuthHeaders(headers, sm.authData)
+		for k, v := range headers {
+			httpReq.Header.Set(k, v)
+		}
 	}
+	sm.mu.RUnlock()
 
-	sm.totalRequests++
+	sm.totalRequests.Add(1)
 
 	// Execute request.
 	resp, err := sm.client.Do(httpReq)
 	if err != nil {
-		sm.failedRequests++
+		sm.failedRequests.Add(1)
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
 
@@ -122,13 +140,13 @@ func (sm *SessionManager) Do(ctx context.Context, req *Request) (*Response, erro
 	// Handle rate limit responses.
 	if resp.StatusCode == 429 || resp.StatusCode == 504 {
 		sm.sleeper.OnRateLimit()
-		slog.Debug("rate limited", "status", resp.StatusCode, "url", req.URL)
+		slog.Debug("rate limited", "status", resp.StatusCode, "host", httpReq.URL.Hostname())
 	}
 
 	// Handle forbidden responses.
 	if resp.StatusCode == 403 {
 		sm.sleeper.OnForbidden()
-		slog.Warn("forbidden response", "status", resp.StatusCode, "url", req.URL)
+		slog.Warn("forbidden response", "status", resp.StatusCode, "host", httpReq.URL.Hostname())
 	}
 
 	return wrapped, nil
@@ -175,7 +193,7 @@ func (sm *SessionManager) UpdateAuth(data *auth.Data) {
 
 // Stats returns request statistics.
 func (sm *SessionManager) Stats() (total, failed int64) {
-	return sm.totalRequests, sm.failedRequests
+	return sm.totalRequests.Load(), sm.failedRequests.Load()
 }
 
 // ---------------------------------------------------------------------------

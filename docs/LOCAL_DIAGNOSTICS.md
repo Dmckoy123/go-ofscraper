@@ -1,0 +1,64 @@
+# Local browser diagnostics
+
+This is a small **account-connectivity diagnostic**, not a complete scraper or a
+paywall test. It runs a Go HTTP server on `127.0.0.1` on your computer. Your
+browser talks only to that server; when you click the check button, the server
+makes one HTTPS request to OnlyFans. OnlyFans is remote, so internet access is
+still required. Use only accounts and content you are authorized to test and
+check the platform's terms before automating requests.
+
+## Run
+
+Install Go 1.25.6 or newer, build from this repository, then run:
+
+```sh
+go build -o bin/gofscraper ./cmd/gofscraper
+./bin/gofscraper serve
+```
+
+Open the address printed by the program (normally `http://127.0.0.1:8080/`).
+Stop it with Ctrl+C. `--port 0` chooses a free port. The server deliberately
+cannot bind to a public interface; it is not intended for remote access,
+shared machines, browser-based cloud previews, or deployment on the internet.
+Other programs running as your user can still access localhost.
+
+By default, the server looks for an auth file at the platform's Go user config
+directory, under `gofscraper/auth.json`. Supply another path with
+`--auth-file /path/to/auth.json`. The file is read locally at startup; the
+browser never receives its contents. Restart after changing it. If no file is
+found, the page starts but the account check is disabled. Keep the file private
+and never upload it or share it in a bug report. See the existing README for
+the auth JSON fields. Use a separate test account, not your creator session.
+
+The API may require current request-signing rules. To use an already available
+**local** JSON file, pass `--rules-file /path/to/rules.json`. The file must
+contain `static_param`, `format`, `checksum_constant`, and nonempty
+`checksum_indexes`. This diagnostic does not fetch signing rules from any
+third-party service. Even with a rules file, OnlyFans may reject a request:
+the repository's signing and authentication code has not been verified
+against the current service. A 401/403 or other error is not evidence of a
+secure or insecure paywall.
+
+## Security boundaries and limitations
+
+- Requests are limited to the fixed OnlyFans current-user endpoint. There is
+  no general-purpose proxy, remote shell, arbitrary URL input, or auth-file
+  upload in the browser interface.
+- The browser server verifies the Host header and requires a same-origin POST
+  for the account check. It does not authenticate other local programs.
+- The shared HTTP session automatically adds OnlyFans credentials **only** to
+  `https://onlyfans.com` on port 443; authenticated redirects are not followed.
+  Other domains, including media hosts and custom `OF_BASE_URL` overrides, do
+  not receive the session automatically. This might break existing workflows
+  that expected credentials on CDN or custom hosts; do not work around it by
+  forwarding session secrets to third-party hosts.
+- This change does not audit or disable every other network client in the
+  repository. Existing optional DRM services, dynamic-rule providers, script
+  hooks, and Discord logging remain in the code and have their own trust and
+  privacy implications if separately invoked or configured.
+- Existing scraper CLI commands and much of the DRM pipeline are placeholders.
+  They are not wired into this diagnostic; no paywall bypass, media download,
+  or protected-content test is promised. The existing DRM code is unchanged.
+- The interface reports a small subset of your account profile in the browser.
+  Avoid screenshots or sharing the result. Source builds and all dependencies
+  still require separate trust review.
