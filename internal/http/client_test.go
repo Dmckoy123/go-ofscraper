@@ -89,3 +89,22 @@ func TestAuthenticatedRedirectNotFollowed(t *testing.T) {
 		t.Fatalf("status %d, requests %d", resp.StatusCode, calls)
 	}
 }
+
+func TestOmitUserIDAfterAuthInjection(t *testing.T) {
+	session := New(&auth.Data{Cookie: "secret", UserID: "42", XBC: "test", UserAgent: "test"})
+	session.rateLimit.enabled = false
+	session.client.Transport = roundTripFunc(func(r *stdhttp.Request) (*stdhttp.Response, error) {
+		if r.Header.Get("user-id") != "" || r.Header.Get("Cookie") == "" {
+			t.Error("header removal or auth injection failed")
+		}
+		return &stdhttp.Response{StatusCode: 200, Header: make(stdhttp.Header), Body: io.NopCloser(strings.NewReader("ok")), Request: r}, nil
+	})
+	req := NewRequest("https://onlyfans.com/api2/v2/users/me")
+	req.OmitUserID = true
+	req.Headers["user-id"] = "42"
+	resp, err := session.Do(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Close()
+}

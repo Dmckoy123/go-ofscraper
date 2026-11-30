@@ -57,9 +57,9 @@ func TestRulesValidation(t *testing.T) {
 		body  string
 		valid bool
 	}{
-		{`{"static_param":"x","format":"%s:%d","checksum_indexes":[0,39]}`, true},
-		{`{"static_param":"x","format":"%s:%d","checksum_indexes":[-1]}`, false},
-		{`{"static_param":"x","format":"%s:%d","checksum_indexes":[40]}`, false},
+		{`{"static_param":"x","format":"%s:%d","checksum_constant":0,"checksum_indexes":[0,39]}`, true},
+		{`{"static_param":"x","format":"%s:%d","checksum_constant":0,"checksum_indexes":[-1]}`, false},
+		{`{"static_param":"x","format":"%s:%d","checksum_constant":0,"checksum_indexes":[40]}`, false},
 		{`{}`, false},
 	} {
 		if err := os.WriteFile(path, []byte(tc.body), 0600); err != nil {
@@ -120,5 +120,33 @@ func TestCheckUsesFixedUpstreamAndReturnsLimitedProfile(t *testing.T) {
 	}
 	if !strings.Contains(rr.Body.String(), `"username":"test"`) {
 		t.Fatal("missing profile")
+	}
+}
+
+func TestBundledRulesAndSigning(t *testing.T) {
+	s, err := New("127.0.0.1:8080", filepath.Join(t.TempDir(), "missing.json"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.rules == nil || !s.rules.RemoveUserID {
+		t.Fatal("bundled rules not loaded")
+	}
+	fake := &fakeSession{status: 200}
+	s.credentials = &auth.Data{Cookie: "secret", UserID: "123"}
+	s.session = fake
+	req := httptest.NewRequest("POST", "http://127.0.0.1:8080/api/check", nil)
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.Header.Set("X-Local-Request", "1")
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != 200 || !strings.HasPrefix(fake.headers["sign"], "68816:") || fake.headers["time"] == "" {
+		t.Fatalf("check/signing failed: %d", rr.Code)
+	}
+}
+
+func TestRulesRejectUnsupportedRemoveHeaders(t *testing.T) {
+	_, err := parseRules(strings.NewReader(`{"static_param":"x","format":"{}:{:x}","checksum_constant":0,"checksum_indexes":[1],"remove_headers":["cookie"]}`))
+	if err == nil {
+		t.Fatal("accepted unknown header removal")
 	}
 }

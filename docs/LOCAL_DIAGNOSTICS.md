@@ -31,14 +31,23 @@ found, the page starts but the account check is disabled. Keep the file private
 and never upload it or share it in a bug report. See the existing README for
 the auth JSON fields. Use a separate test account, not your creator session.
 
-The API may require current request-signing rules. To use an already available
-**local** JSON file, pass `--rules-file /path/to/rules.json`. The file must
-contain `static_param`, `format`, `checksum_constant`, and nonempty
-`checksum_indexes`. This diagnostic does not fetch signing rules from any
-third-party service. Even with a rules file, OnlyFans may reject a request:
-the repository's signing and authentication code has not been verified
-against the current service. A 401/403 or other error is not evidence of a
-secure or insecure paywall.
+The diagnostic includes a snapshot of signing-rule **data**, so there is no
+need to create a rules file. The snapshot is from the third-party
+[mikigoalie/onlyfans-rulegen repository](https://github.com/mikigoalie/onlyfans-rulegen/blob/1efdbdfd702a03adeeee85189a826fdd9f428c0d/dynamic-rules.json),
+commit `1efdbdfd702a03adeeee85189a826fdd9f428c0d`, revision
+`202611271546-053fafb120`. It is not an official OnlyFans source, has not been
+verified against a live account, and can become stale at any time. The JSON is
+embedded at build time; the server does not download updates or execute the
+third-party generator. The generator's license is in `internal/localweb/RULES-LICENSE.txt`.
+
+To replace the snapshot with an already available **local** JSON file, pass
+`--rules-file /path/to/rules.json` and restart. The file must contain
+`static_param`, `format`, `checksum_constant`, and nonempty
+`checksum_indexes`. Both `{}:{:x}`-style and `%s:%d`/`%s:%x`-style templates
+are accepted. A rules `app_token` is used only when the auth file has none.
+The supported `remove_headers` values are `user_id` and `user-id`.
+Even with valid rules, authentication or OnlyFans changes can still cause
+rejection. A response error is not evidence of a secure or insecure paywall.
 
 ## Security boundaries and limitations
 

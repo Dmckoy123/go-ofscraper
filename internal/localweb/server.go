@@ -2,7 +2,9 @@
 package localweb
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,11 +12,15 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"gofscraper/internal/auth"
 	gohttp "gofscraper/internal/http"
 )
+
+//go:embed signing-rules.json
+var bundledRules []byte
 
 const meURL = "https://onlyfans.com/api2/v2/users/me"
 
@@ -46,41 +52,65 @@ func New(address, authPath, rulesPath string) (*Server, error) {
 	}
 
 	var rules *auth.SignatureParams
-	if rulesPath != "" {
+	if rulesPath == "" {
+		rules, err = parseRules(bytes.NewReader(bundledRules))
+	} else {
 		rules, err = readRules(rulesPath)
-		if err != nil {
-			return nil, err
-		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("signing rules: %w", err)
+	}
+	if credentials != nil && credentials.AppToken == "" && rules.AppToken != "" {
+		credentials.AppToken = rules.AppToken
 	}
 	return &Server{address: address, credentials: credentials, rules: rules, session: gohttp.New(credentials)}, nil
 }
 
-// readRules reads a locally supplied dynamic-rule JSON file. No third-party
-// rule service is contacted by this server.
+// readRules reads data from a local file. The server never downloads rules.
 func readRules(path string) (*auth.SignatureParams, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open signing rules: %w", err)
 	}
 	defer f.Close()
+	return parseRules(f)
+}
+
+func parseRules(r io.Reader) (*auth.SignatureParams, error) {
+	data, err := io.ReadAll(io.LimitReader(r, 1024*1024+1))
+	if err != nil || len(data) > 1024*1024 {
+		return nil, fmt.Errorf("cannot read signing rules or file too large")
+	}
 	var raw struct {
-		StaticParam      string `json:"static_param"`
-		Format           string `json:"format"`
-		ChecksumConstant int    `json:"checksum_constant"`
-		ChecksumIndexes  []int  `json:"checksum_indexes"`
+		StaticParam      string   `json:"static_param"`
+		Format           string   `json:"format"`
+		ChecksumConstant *int     `json:"checksum_constant"`
+		ChecksumIndexes  []int    `json:"checksum_indexes"`
+		AppToken         string   `json:"app_token"`
+		RemoveHeaders    []string `json:"remove_headers"`
 	}
-	if err := json.NewDecoder(io.LimitReader(f, 1024*1024)).Decode(&raw); err != nil {
-		return nil, fmt.Errorf("read signing rules: %w", err)
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, fmt.Errorf("invalid signing rules JSON: %w", err)
 	}
-	if raw.StaticParam == "" || raw.Format == "" || len(raw.ChecksumIndexes) == 0 {
-		return nil, fmt.Errorf("signing rules missing required fields")
+	if raw.ChecksumConstant == nil {
+		return nil, fmt.Errorf("signing rules missing checksum_constant")
 	}
-	for _, i := range raw.ChecksumIndexes {
-		if i < 0 || i >= 40 {
-			return nil, fmt.Errorf("invalid signing checksum index")
+	p := &auth.SignatureParams{StaticParam: raw.StaticParam, Format: raw.Format, ChecksumConstant: *raw.ChecksumConstant, ChecksumIndexes: raw.ChecksumIndexes, AppToken: raw.AppToken}
+	if err := auth.ValidateSignatureParams(*p); err != nil {
+		return nil, err
+	}
+	if len(p.AppToken) > 128 || strings.ContainsAny(p.AppToken, "\r\n") {
+		return nil, fmt.Errorf("invalid rules app_token")
+	}
+	for _, h := range raw.RemoveHeaders {
+		switch strings.ToLower(h) {
+		case "user_id", "user-id":
+			p.RemoveUserID = true
+		default:
+			return nil, fmt.Errorf("unsupported remove_headers entry")
 		}
 	}
-	return &auth.SignatureParams{StaticParam: raw.StaticParam, Format: raw.Format, ChecksumConstant: raw.ChecksumConstant, ChecksumIndexes: raw.ChecksumIndexes}, nil
+	return p, nil
 }
 
 // Listen binds only to IPv4 loopback, including when port zero is requested.
@@ -167,7 +197,11 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 	req := gohttp.NewRequest(meURL)
 	if s.rules != nil {
 		req.Headers["user-id"] = s.credentials.UserID
-		auth.CreateSign(meURL, req.Headers, *s.rules)
+		if err := auth.CreateSign(meURL, req.Headers, *s.rules); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Unable to sign request; check local signing rules."})
+			return
+		}
+		req.OmitUserID = s.rules.RemoveUserID
 	}
 	resp, err := s.session.Do(r.Context(), req)
 	if err != nil {

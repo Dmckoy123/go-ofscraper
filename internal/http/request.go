@@ -21,11 +21,12 @@ import (
 
 // Request represents an HTTP request to be executed by SessionManager.
 type Request struct {
-	Method  string            // HTTP method (GET, POST, etc.)
-	URL     string            // Full URL
-	Headers map[string]string // Request headers
-	Params  url.Values        // Query parameters
-	Body    io.Reader         // Request body (for POST/PUT)
+	Method     string            // HTTP method (GET, POST, etc.)
+	URL        string            // Full URL
+	Headers    map[string]string // Request headers
+	OmitUserID bool              // Remove user-id after authentication headers are applied
+	Params     url.Values        // Query parameters
+	Body       io.Reader         // Request body (for POST/PUT)
 }
 
 // NewRequest creates a GET request for the given URL.

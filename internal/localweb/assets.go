@@ -12,7 +12,7 @@ const indexHTML = `<!doctype html>
 const appJS = `"use strict";
 const status = document.getElementById("status"), result = document.getElementById("result"), button = document.getElementById("check");
 fetch("/api/status").then(r => r.json()).then(s => {
-  status.textContent = "Auth file: " + (s.auth_loaded ? "loaded" : "not loaded") + "; local signing rules: " + (s.rules_loaded ? "loaded" : "not loaded");
+  status.textContent = "Auth file: " + (s.auth_loaded ? "loaded" : "not loaded") + "; signing rules: " + (s.rules_loaded ? "loaded" : "not loaded");
   button.disabled = !s.auth_loaded;
 }).catch(() => { status.textContent = "Could not check local configuration."; button.disabled = true; });
 button.addEventListener("click", async () => {
