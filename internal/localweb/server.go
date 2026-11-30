@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -210,7 +211,7 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Close()
 	if !resp.IsOK() {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": fmt.Sprintf("OnlyFans returned HTTP %d. Authentication or signing rules may be outdated.", resp.StatusCode)})
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": fmt.Sprintf("OnlyFans returned HTTP %d. Diagnostic: %s", resp.StatusCode, summarizeUpstreamError(resp))})
 		return
 	}
 	var profile struct {
@@ -226,6 +227,50 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": string(profile.ID), "name": profile.Name, "username": profile.Username})
 }
+
+// summarizeUpstreamError returns only fixed phrases. Never return the response
+// body, upstream headers, unknown messages, or dynamic upstream error codes:
+// any of them could include session data or account identifiers.
+func summarizeUpstreamError(resp *gohttp.Response) string {
+	if strings.EqualFold(strings.TrimSpace(resp.Headers.Get("Cf-Mitigated")), "challenge") {
+		return "upstream indicated a security challenge; cause not confirmed."
+	}
+	mediaType, _, _ := mime.ParseMediaType(resp.Headers.Get("Content-Type"))
+	if resp.Body == nil {
+		return "no response body available; cause unknown."
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024+1))
+	if err != nil || len(body) > 64*1024 {
+		return "response unavailable or too large; cause unknown."
+	}
+	if json.Valid(body) {
+		var envelope struct {
+			Message string          `json:"message"`
+			Error   json.RawMessage `json:"error"`
+		}
+		_ = json.Unmarshal(body, &envelope)
+		var nested struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(envelope.Error, &nested)
+		var errorText string
+		_ = json.Unmarshal(envelope.Error, &errorText)
+		for _, msg := range []string{envelope.Message, nested.Message, errorText} {
+			if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(msg), "."), "please refresh the page") {
+				return "upstream requested a page refresh; signing or session state may be involved."
+			}
+		}
+		return "JSON error response; cause not identified."
+	}
+	if strings.EqualFold(mediaType, "text/html") {
+		return "HTML error response; cause not identified."
+	}
+	if len(body) == 0 {
+		return "empty response; cause not identified."
+	}
+	return "non-JSON error response; cause not identified."
+}
+
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

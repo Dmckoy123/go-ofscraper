@@ -150,3 +150,43 @@ func TestRulesRejectUnsupportedRemoveHeaders(t *testing.T) {
 		t.Fatal("accepted unknown header removal")
 	}
 }
+
+func TestUpstreamErrorSummaryDoesNotLeak(t *testing.T) {
+	tests := []struct{ body, contentType, challenge, want string }{
+		{`{"error":{"message":"Please refresh the page","secret":"sess=supersecret"}}`, "application/json", "", "upstream requested a page refresh; signing or session state may be involved."},
+		{`{"message":"Please refresh the page."}`, "application/json", "", "upstream requested a page refresh; signing or session state may be involved."},
+		{`{"error":"Please refresh the page"}`, "application/json", "", "upstream requested a page refresh; signing or session state may be involved."},
+		{`{"error":{"message":"supersecret"},"code":123456}`, "application/json", "", "JSON error response; cause not identified."},
+		{`<html>supersecret</html>`, "text/html; charset=utf-8", "", "HTML error response; cause not identified."},
+		{`supersecret`, "text/plain", "challenge", "upstream indicated a security challenge; cause not confirmed."},
+		{strings.Repeat("a", 65537), "text/plain", "", "response unavailable or too large; cause unknown."},
+		{``, "", "", "empty response; cause not identified."},
+		{`supersecret`, "text/plain", "", "non-JSON error response; cause not identified."},
+	}
+	for _, tc := range tests {
+		resp := &gohttp.Response{StatusCode: 400, Headers: http.Header{"Content-Type": []string{tc.contentType}, "Cf-Mitigated": []string{tc.challenge}}, Body: io.NopCloser(strings.NewReader(tc.body))}
+		got := summarizeUpstreamError(resp)
+		if got != tc.want || strings.Contains(got, "supersecret") {
+			t.Errorf("got %q want %q", got, tc.want)
+		}
+	}
+}
+
+type errorSession struct{}
+
+func (errorSession) Do(_ context.Context, _ *gohttp.Request) (*gohttp.Response, error) {
+	return &gohttp.Response{StatusCode: 400, Headers: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"Please refresh the page", "cookie":"supersecret"}}`))}, nil
+}
+func (errorSession) Close() error { return nil }
+
+func TestCheckSanitizesUpstreamError(t *testing.T) {
+	s := &Server{address: "127.0.0.1:8080", credentials: &auth.Data{Cookie: "supersecret", UserID: "123"}, session: errorSession{}}
+	req := httptest.NewRequest("POST", "http://127.0.0.1:8080/api/check", nil)
+	req.Header.Set("Origin", "http://127.0.0.1:8080")
+	req.Header.Set("X-Local-Request", "1")
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, req)
+	if rr.Code != 502 || !strings.Contains(rr.Body.String(), "upstream requested a page refresh") || strings.Contains(rr.Body.String(), "supersecret") {
+		t.Fatalf("unexpected response: %d %s", rr.Code, rr.Body.String())
+	}
+}

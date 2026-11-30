@@ -53,6 +53,12 @@ The supported `remove_headers` values are `user_id` and `user-id`.
 Even with valid rules, authentication or OnlyFans changes can still cause
 rejection. A response error is not evidence of a secure or insecure paywall.
 
+On a failed account check, the diagnostic reports the HTTP status and a fixed
+category (for example, JSON error, HTML error, security challenge indication,
+or a refresh-page message). It never displays or logs the upstream error body,
+headers, arbitrary messages, or account credentials. These categories do not
+prove the cause; do not share raw browser requests, responses, or cookies.
+
 ## Security boundaries and limitations
 
 - Requests are limited to the fixed OnlyFans current-user endpoint. There is
