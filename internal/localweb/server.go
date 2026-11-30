@@ -4,6 +4,7 @@ package localweb
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -12,7 +13,9 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,7 +28,8 @@ var bundledRules []byte
 
 const meURL = "https://onlyfans.com/api2/v2/users/me"
 
-// Server never accepts credentials from the browser or an arbitrary upstream URL.
+// Server never accepts account credentials from the browser or forwards an
+// arbitrary upstream URL. The local-only comparison accepts a recorded signature.
 type Server struct {
 	address     string
 	credentials *auth.Data
@@ -139,6 +143,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/app.js", s.script)
 	mux.HandleFunc("/api/status", s.status)
 	mux.HandleFunc("/api/check", s.check)
+	mux.HandleFunc("/api/compare-signature", s.compareSignature)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -235,6 +240,58 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": string(profile.ID), "name": profile.Name, "username": profile.Username})
+}
+
+// compareSignature is local-only and performs no network requests. URL, time,
+// and signature are consumed in memory, never logged or echoed. The URL is
+// accepted only as signer input; it is never passed to the session client.
+func (s *Server) compareSignature(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.Header.Get("Origin") != "http://"+s.address || r.Header.Get("X-Local-Request") != "1" {
+		http.Error(w, "same-origin request required", http.StatusForbidden)
+		return
+	}
+	if s.credentials == nil || s.rules == nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "Load an auth file and signing rules first."})
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(r.Body, 8193))
+	if err != nil || len(data) > 8192 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid comparison input."})
+		return
+	}
+	var input struct {
+		URL  string `json:"url"`
+		Time string `json:"time"`
+		Sign string `json:"sign"`
+	}
+	if json.Unmarshal(data, &input) != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Invalid comparison input."})
+		return
+	}
+	input.URL = strings.TrimSpace(input.URL)
+	input.Time = strings.TrimSpace(input.Time)
+	input.Sign = strings.TrimSpace(input.Sign)
+	u, err := url.Parse(input.URL)
+	if err != nil || u.Scheme != "https" || !strings.EqualFold(u.Host, "onlyfans.com") || u.User != nil || u.Opaque != "" || u.Fragment != "" || u.ForceQuery || !strings.HasPrefix(u.Path, "/api2/v2/") || len(input.URL) > 4096 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Use the exact HTTPS OnlyFans API request URL from Firefox."})
+		return
+	}
+	timestamp, err := strconv.ParseInt(input.Time, 10, 64)
+	if err != nil || timestamp <= 0 || len(input.Time) != 13 || input.Time[0] == '0' || strconv.FormatInt(timestamp, 10) != input.Time || len(input.Sign) == 0 || len(input.Sign) > 1024 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Use the time and sign values from the same Firefox request."})
+		return
+	}
+	headers := map[string]string{"user-id": s.credentials.UserID}
+	if err := auth.CreateSignAt(input.URL, headers, *s.rules, timestamp); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Could not calculate a local signature."})
+		return
+	}
+	matches := subtle.ConstantTimeCompare([]byte(headers["sign"]), []byte(input.Sign)) == 1
+	writeJSON(w, http.StatusOK, map[string]any{"matches": matches})
 }
 
 // authIDMatches returns nil when no unambiguous auth_id cookie is available.

@@ -62,11 +62,31 @@ When an unambiguous `auth_id` cookie is present, status also reports whether
 it matches `auth_user_id`, without displaying either value. This is only a
 consistency check, not proof that either is correct.
 
+## Offline signature comparison
+
+The local browser page can compare this program's signer against a successful
+Firefox OnlyFans API request. In Firefox Network, select one successful request
+from the same test account. Paste its exact Request URL and its `time` and
+`sign` request-header values into the local page and click **Compare locally**.
+Use all three values from the same request. Only the URL, time and signature
+are submitted to the local server; no Cookie or other request headers are
+needed. The comparison makes no OnlyFans or other outbound request. The server
+returns only match/no-match and the page clears the input fields after sending.
+
+Use the loopback page on a trusted computer: browser extensions and other local
+processes may be able to access sensitive inputs. These fields may include
+sensitive request information; never post them in chat or a bug report. A match
+means the local algorithm reproduced that particular recorded signature, not
+that the account check or current session will necessarily work. A mismatch
+could be stale rules, a different account, an incorrectly copied URL/time/sign,
+or a signing implementation error. This comparison is not exposed by Expo API.
+
 ## Security boundaries and limitations
 
-- Requests are limited to the fixed OnlyFans current-user endpoint. There is
-  no general-purpose proxy, remote shell, arbitrary URL input, or auth-file
-  upload in the browser interface.
+- Outbound requests are limited to the fixed OnlyFans current-user endpoint.
+  The offline signature comparison accepts an OnlyFans API URL solely as
+  signing input and never fetches it. There is no general-purpose proxy, remote
+  shell, or auth-file upload in the browser interface.
 - The browser server verifies the Host header and requires a same-origin POST
   for the account check. It does not authenticate other local programs.
 - The shared HTTP session automatically adds OnlyFans credentials **only** to

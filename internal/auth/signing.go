@@ -61,6 +61,12 @@ func CreateSign(link string, headers map[string]string, params SignatureParams) 
 	return createSignAt(link, headers, params, time.Now().UnixMilli())
 }
 
+// CreateSignAt signs for a specific millisecond timestamp. This is useful for
+// comparing a recorded request offline; it does not perform any network I/O.
+func CreateSignAt(link string, headers map[string]string, params SignatureParams, timestampMillis int64) error {
+	return createSignAt(link, headers, params, timestampMillis)
+}
+
 func createSignAt(link string, headers map[string]string, params SignatureParams, now int64) error {
 	if err := ValidateSignatureParams(params); err != nil {
 		return err

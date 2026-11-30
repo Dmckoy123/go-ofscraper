@@ -6,7 +6,14 @@ const indexHTML = `<!doctype html>
 <p>This interface runs on your computer. The account check contacts OnlyFans over the internet.</p>
 <p>Use a test account that is authorized to access the creator content. This is an account connectivity check, not a scraper or a paywall security test.</p>
 <p id="status">Checking local configuration…</p><button id="check" type="button">Check account connection</button>
-<pre id="result"></pre><p>The existing scraping and DRM code is not wired into this interface.</p>
+<pre id="result"></pre>
+<section><h2>Compare a Firefox signature locally</h2>
+<p>This offline comparison does not contact OnlyFans. Use the URL, time, and sign from one successful Firefox API request. Keep these values private; paste them only into this local page, never in chat.</p>
+<p><label>Firefox request URL <input id="compare-url" type="password" autocomplete="off" spellcheck="false"></label></p>
+<p><label>Request header time <input id="compare-time" type="text" inputmode="numeric" autocomplete="off" spellcheck="false"></label></p>
+<p><label>Request header sign <input id="compare-sign" type="password" autocomplete="off" spellcheck="false"></label></p>
+<button id="compare" type="button">Compare locally</button><p id="compare-result"></p></section>
+<p>The existing scraping and DRM code is not wired into this interface.</p>
 </main><script src="/app.js"></script></body></html>`
 
 const appJS = `"use strict";
@@ -17,7 +24,8 @@ fetch("/api/status").then(r => r.json()).then(s => {
   else if (s.auth_id_matches === false) status.textContent += "; account ID does NOT match auth_id cookie";
   else if (s.auth_loaded) status.textContent += "; auth_id cookie not available to compare";
   button.disabled = !s.auth_loaded;
-}).catch(() => { status.textContent = "Could not check local configuration."; button.disabled = true; });
+  document.getElementById("compare").disabled = !s.auth_loaded || !s.rules_loaded;
+}).catch(() => { status.textContent = "Could not check local configuration."; button.disabled = true; document.getElementById("compare").disabled = true; });
 button.addEventListener("click", async () => {
   button.disabled = true; result.textContent = "Contacting OnlyFans…";
   try {
@@ -26,4 +34,17 @@ button.addEventListener("click", async () => {
     result.textContent = response.ok ? JSON.stringify(body, null, 2) : (body.error || "Request failed.");
   } catch (_) { result.textContent = "Local request failed."; }
   button.disabled = false;
+});
+const compareButton = document.getElementById("compare"), compareResult = document.getElementById("compare-result");
+compareButton.addEventListener("click", async () => {
+  const url = document.getElementById("compare-url"), time = document.getElementById("compare-time"), sign = document.getElementById("compare-sign");
+  const values = {url: url.value, time: time.value, sign: sign.value};
+  url.value = ""; time.value = ""; sign.value = "";
+  compareButton.disabled = true; compareResult.textContent = "Comparing locally…";
+  try {
+    const response = await fetch("/api/compare-signature", {method: "POST", headers: {"Content-Type": "application/json", "X-Local-Request": "1"}, body: JSON.stringify(values)});
+    const body = await response.json();
+    compareResult.textContent = response.ok ? (body.matches ? "Signature matches locally." : "Signature does not match locally.") : (body.error || "Comparison failed.");
+  } catch (_) { compareResult.textContent = "Local comparison failed."; }
+  compareButton.disabled = false;
 });`

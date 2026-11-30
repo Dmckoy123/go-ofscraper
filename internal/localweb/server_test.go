@@ -224,3 +224,40 @@ func TestStatusOnlyReportsIDMatchBoolean(t *testing.T) {
 		t.Fatal("status leaked identity or failed")
 	}
 }
+
+func TestOfflineSignatureComparison(t *testing.T) {
+	rules, err := parseRules(strings.NewReader(string(bundledRules)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeSession{status: 200}
+	s := &Server{address: "127.0.0.1:8080", credentials: &auth.Data{Cookie: "supersecret", UserID: "123"}, rules: rules, session: fake}
+	for _, tc := range []struct {
+		body, origin, marker string
+		code                 int
+		want                 string
+	}{
+		{`{"url":"https://onlyfans.com/api2/v2/users/me","time":"1700000000123","sign":"68816:605ce264a50314dc1637c708a9df231ce4fc1214:479:6b09a5d9"}`, "http://127.0.0.1:8080", "1", 200, `"matches":true`},
+		{`{"url":"https://onlyfans.com/api2/v2/users/me?example=a%2Fb&order=1","time":"1700000000123","sign":"68816:0d9da07efb8167403bd950c0f45fa94ae60e4959:4d9:6b09a5d9"}`, "http://127.0.0.1:8080", "1", 200, `"matches":true`},
+		{`{"url":"https://onlyfans.com/api2/v2/users/me","time":"1700000000123","sign":"not-a-match"}`, "http://127.0.0.1:8080", "1", 200, `"matches":false`},
+		{`{"url":"https://evil.example/api2/v2/users/me","time":"1700000000123","sign":"secret"}`, "http://127.0.0.1:8080", "1", 400, `"error"`},
+		{`{"url":"https://onlyfans.com/api2/v2/users/me","time":"bad","sign":"secret"}`, "http://127.0.0.1:8080", "1", 400, `"error"`},
+		{`{}`, "https://evil.example", "1", 403, "invalid origin"},
+		{`{}`, "http://127.0.0.1:8080", "", 403, "same-origin"},
+	} {
+		req := httptest.NewRequest("POST", "http://127.0.0.1:8080/api/compare-signature", strings.NewReader(tc.body))
+		req.Header.Set("Origin", tc.origin)
+		req.Header.Set("X-Local-Request", tc.marker)
+		rr := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rr, req)
+		if rr.Code != tc.code || !strings.Contains(rr.Body.String(), tc.want) {
+			t.Errorf("status=%d response=%s", rr.Code, rr.Body.String())
+		}
+		if strings.Contains(rr.Body.String(), "supersecret") || strings.Contains(rr.Body.String(), "605ce264") || strings.Contains(rr.Body.String(), "1700000000123") {
+			t.Fatal("comparison leaked sensitive input")
+		}
+	}
+	if fake.requested != "" {
+		t.Fatal("comparison made an upstream request")
+	}
+}
