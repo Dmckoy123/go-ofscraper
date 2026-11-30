@@ -9,6 +9,7 @@ package auth
 
 import (
 	"gofscraper/internal/config"
+	"strings"
 )
 
 // ---------------------------------------------------------------------------
@@ -25,16 +26,16 @@ import (
 //   - A map of header name to value.
 func MakeHeaders(data *Data) map[string]string {
 	headers := map[string]string{
-		"accept":          "application/json, text/plain, */*",
-		"app-token":       config.AppToken,
-		"user-id":         data.UserID,
-		"user-agent":      data.UserAgent,
-		"x-bc":            data.XBC,
-		"referer":         "https://onlyfans.com",
-		"origin":          "https://onlyfans.com",
-		"sec-fetch-dest":  "empty",
-		"sec-fetch-mode":  "cors",
-		"sec-fetch-site":  "same-site",
+		"accept":           "application/json, text/plain, */*",
+		"app-token":        config.AppToken,
+		"user-id":          data.UserID,
+		"user-agent":       data.UserAgent,
+		"x-bc":             data.XBC,
+		"referer":          "https://onlyfans.com",
+		"origin":           "https://onlyfans.com",
+		"sec-fetch-dest":   "empty",
+		"sec-fetch-mode":   "cors",
+		"sec-fetch-site":   "same-site",
 		"sec-ch-ua-mobile": "?0",
 	}
 
@@ -46,7 +47,8 @@ func MakeHeaders(data *Data) map[string]string {
 	return headers
 }
 
-// MakeCookies builds the cookie header string from auth data.
+// MakeCookies builds the cookie header from either a sess value or a full
+// Cookie request-header value. Validate should be called on credentials first.
 //
 // Parameters:
 //   - data: The auth credentials.
@@ -54,7 +56,11 @@ func MakeHeaders(data *Data) map[string]string {
 // Returns:
 //   - The cookie header value.
 func MakeCookies(data *Data) string {
-	return "sess=" + data.Cookie
+	cookie := strings.TrimSpace(data.Cookie)
+	if strings.Contains(cookie, ";") || strings.HasPrefix(cookie, "sess=") {
+		return cookie
+	}
+	return "sess=" + cookie
 }
 
 // AddAuthHeaders adds authentication headers to an existing header map.

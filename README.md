@@ -82,7 +82,7 @@ GoFScraper requires OnlyFans authentication credentials. Create an auth file at 
 
 ```json
 {
-  "auth_cookie": "your-sess-cookie-value",
+  "auth_cookie": "your-sess-value-or-full-cookie-header",
   "auth_user_agent": "your-browser-user-agent",
   "auth_x_bc": "your-x-bc-token",
   "auth_user_id": "your-numeric-user-id",
@@ -96,7 +96,7 @@ GoFScraper requires OnlyFans authentication credentials. Create an auth file at 
 2. Open DevTools (F12) > Network tab
 3. Navigate to any page and find a request to `onlyfans.com/api2/v2/`
 4. From the request headers, copy:
-   - `cookie` (the `sess=` value) -> `auth_cookie`
+   - `cookie` (either the `sess` value alone, or the entire Cookie header value including all `name=value` pairs) -> `auth_cookie`
    - `user-agent` -> `auth_user_agent`
    - `x-bc` -> `auth_x_bc`
    - `user-id` -> `auth_user_id`

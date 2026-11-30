@@ -29,7 +29,11 @@ directory, under `gofscraper/auth.json`. Supply another path with
 browser never receives its contents. Restart after changing it. If no file is
 found, the page starts but the account check is disabled. Keep the file private
 and never upload it or share it in a bug report. See the existing README for
-the auth JSON fields. Use a separate test account, not your creator session.
+the auth JSON fields. `auth_cookie` accepts either just the `sess` value or
+the entire Cookie request-header value from the same Firefox session, without
+the `Cookie:` label. A full header sends additional session and tracking
+cookies to OnlyFans, so treat it as sensitive. Use a separate test account,
+not your creator session.
 
 The diagnostic includes a snapshot of signing-rule **data**, so there is no
 need to create a rules file. The snapshot is from the third-party

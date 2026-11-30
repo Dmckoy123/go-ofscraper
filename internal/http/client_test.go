@@ -108,3 +108,25 @@ func TestOmitUserIDAfterAuthInjection(t *testing.T) {
 	}
 	resp.Close()
 }
+
+func TestFullCookieHeaderScopedToOnlyFans(t *testing.T) {
+	session := New(&auth.Data{Cookie: "auth_id=42; sess=secret; extra=test", UserID: "42", XBC: "x", UserAgent: "test"})
+	session.rateLimit.enabled = false
+	session.client.Transport = roundTripFunc(func(r *stdhttp.Request) (*stdhttp.Response, error) {
+		want := ""
+		if r.URL.Host == "onlyfans.com" {
+			want = "auth_id=42; sess=secret; extra=test"
+		}
+		if r.Header.Get("Cookie") != want {
+			t.Error("cookie header incorrectly constructed or scoped")
+		}
+		return &stdhttp.Response{StatusCode: 200, Header: make(stdhttp.Header), Body: io.NopCloser(strings.NewReader("ok")), Request: r}, nil
+	})
+	for _, u := range []string{"https://onlyfans.com/api2/v2/users/me", "https://other.example/"} {
+		resp, err := session.Do(context.Background(), NewRequest(u))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Close()
+	}
+}

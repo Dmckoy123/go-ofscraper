@@ -10,6 +10,8 @@ package auth
 
 import (
 	"fmt"
+	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -19,7 +21,7 @@ import (
 
 // Data holds the authentication credentials needed for OF API access.
 type Data struct {
-	Cookie    string `json:"auth_cookie"`     // sess cookie value
+	Cookie    string `json:"auth_cookie"`     // sess value or full Cookie request header value
 	UserAgent string `json:"auth_user_agent"` // Browser user-agent
 	XBC       string `json:"auth_x_bc"`       // x-bc header token
 	UserID    string `json:"auth_user_id"`    // Numeric user ID string
@@ -97,8 +99,28 @@ func Validate(data *Data) error {
 	if data == nil {
 		return fmt.Errorf("auth data is nil")
 	}
-	if data.Cookie == "" {
+	if strings.TrimSpace(data.Cookie) == "" {
 		return fmt.Errorf("auth_cookie is required")
+	}
+	cookie := MakeCookies(data)
+	if strings.ContainsAny(cookie, "\r\n") {
+		return fmt.Errorf("auth_cookie contains invalid characters")
+	}
+	parsed, err := http.ParseCookie(cookie)
+	if err != nil {
+		return fmt.Errorf("auth_cookie is not a valid session value or Cookie header")
+	}
+	sessCount := 0
+	for _, c := range parsed {
+		if c.Name == "sess" {
+			sessCount++
+			if c.Value == "" {
+				return fmt.Errorf("auth_cookie must contain a nonempty sess cookie")
+			}
+		}
+	}
+	if sessCount != 1 {
+		return fmt.Errorf("auth_cookie must contain exactly one nonempty sess cookie")
 	}
 	if data.UserAgent == "" {
 		return fmt.Errorf("auth_user_agent is required")
