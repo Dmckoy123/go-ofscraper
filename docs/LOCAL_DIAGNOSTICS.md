@@ -20,6 +20,7 @@ Open the address printed by the program (normally `http://127.0.0.1:8080/`).
 Stop it with Ctrl+C. `--port 0` chooses a free port. The server deliberately
 cannot bind to a public interface; it is not intended for remote access,
 shared machines, browser-based cloud previews, or deployment on the internet.
+A separate opt-in HTTPS API for Expo is documented in [Expo Snack diagnostics](EXPO_SNACK.md).
 Other programs running as your user can still access localhost.
 
 By default, the server looks for an auth file at the platform's Go user config

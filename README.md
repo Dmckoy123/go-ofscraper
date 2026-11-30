@@ -69,6 +69,8 @@ A loopback-only browser interface can check an account connection without
 exposing the authentication file to the browser. It is **not** a complete
 scraper or a paywall test. See [Local diagnostics](docs/LOCAL_DIAGNOSTICS.md)
 for setup, security boundaries, and current limitations.
+For the Expo Snack client and opt-in private-network API, see
+[Expo Snack diagnostics](docs/EXPO_SNACK.md).
 
 ```bash
 gofscraper serve
