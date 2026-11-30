@@ -35,6 +35,13 @@ the `Cookie:` label. A full header sends additional session and tracking
 cookies to OnlyFans, so treat it as sensitive. Use a separate test account,
 not your creator session.
 
+Optional `auth_x_hash` and `auth_x_of_rev` fields may contain the respective
+Firefox request-header values from the same logged-in session. When present,
+they are sent only to the exact OnlyFans HTTPS origin by the diagnostic's
+session client. They are not shown on the page; status reports only whether
+they were loaded. Treat `x-hash` as sensitive and never share it. These fields
+are an unverified compatibility option and may become stale.
+
 The diagnostic includes a snapshot of signing-rule **data**, so there is no
 need to create a rules file. The snapshot is from the third-party
 [mikigoalie/onlyfans-rulegen repository](https://github.com/mikigoalie/onlyfans-rulegen/blob/1efdbdfd702a03adeeee85189a826fdd9f428c0d/dynamic-rules.json),

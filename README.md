@@ -86,6 +86,8 @@ GoFScraper requires OnlyFans authentication credentials. Create an auth file at 
   "auth_user_agent": "your-browser-user-agent",
   "auth_x_bc": "your-x-bc-token",
   "auth_user_id": "your-numeric-user-id",
+  "auth_x_hash": "optional-x-hash-header-value",
+  "auth_x_of_rev": "optional-x-of-rev-header-value",
   "auth_app_token": "33d57ade8c02dbc5a333db99ff9ae26a"
 }
 ```
@@ -99,6 +101,8 @@ GoFScraper requires OnlyFans authentication credentials. Create an auth file at 
    - `cookie` (either the `sess` value alone, or the entire Cookie header value including all `name=value` pairs) -> `auth_cookie`
    - `user-agent` -> `auth_user_agent`
    - `x-bc` -> `auth_x_bc`
+   - `x-hash` -> `auth_x_hash` (optional)
+   - `x-of-rev` -> `auth_x_of_rev` (optional)
    - `user-id` -> `auth_user_id`
 
 Or use the interactive auth setup:

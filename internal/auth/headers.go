@@ -43,6 +43,12 @@ func MakeHeaders(data *Data) map[string]string {
 	if data.AppToken != "" {
 		headers["app-token"] = data.AppToken
 	}
+	if data.XHash != "" {
+		headers["x-hash"] = data.XHash
+	}
+	if data.XOfRev != "" {
+		headers["x-of-rev"] = data.XOfRev
+	}
 
 	return headers
 }
@@ -74,6 +80,12 @@ func AddAuthHeaders(headers map[string]string, data *Data) {
 	headers["user-id"] = data.UserID
 	headers["user-agent"] = data.UserAgent
 	headers["x-bc"] = data.XBC
+	if data.XHash != "" {
+		headers["x-hash"] = data.XHash
+	}
+	if data.XOfRev != "" {
+		headers["x-of-rev"] = data.XOfRev
+	}
 	if data.AppToken != "" {
 		headers["app-token"] = data.AppToken
 	} else {

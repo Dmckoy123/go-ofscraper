@@ -21,11 +21,13 @@ import (
 
 // Data holds the authentication credentials needed for OF API access.
 type Data struct {
-	Cookie    string `json:"auth_cookie"`     // sess value or full Cookie request header value
-	UserAgent string `json:"auth_user_agent"` // Browser user-agent
-	XBC       string `json:"auth_x_bc"`       // x-bc header token
-	UserID    string `json:"auth_user_id"`    // Numeric user ID string
-	AppToken  string `json:"auth_app_token"`  // App token (usually static)
+	Cookie    string `json:"auth_cookie"`             // sess value or full Cookie request header value
+	UserAgent string `json:"auth_user_agent"`         // Browser user-agent
+	XBC       string `json:"auth_x_bc"`               // x-bc header token
+	UserID    string `json:"auth_user_id"`            // Numeric user ID string
+	AppToken  string `json:"auth_app_token"`          // App token (usually static)
+	XHash     string `json:"auth_x_hash,omitempty"`   // Optional session-associated header
+	XOfRev    string `json:"auth_x_of_rev,omitempty"` // Optional web client revision header
 }
 
 var (
@@ -130,6 +132,16 @@ func Validate(data *Data) error {
 	}
 	if data.UserID == "" {
 		return fmt.Errorf("auth_user_id is required")
+	}
+	for _, field := range []struct{ name, value string }{{"auth_x_hash", data.XHash}, {"auth_x_of_rev", data.XOfRev}} {
+		if len(field.value) > 1024 {
+			return fmt.Errorf("%s is too long", field.name)
+		}
+		for _, c := range field.value {
+			if c < 0x20 || c == 0x7f {
+				return fmt.Errorf("%s contains invalid characters", field.name)
+			}
+		}
 	}
 	return nil
 }

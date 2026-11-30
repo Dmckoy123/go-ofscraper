@@ -28,3 +28,24 @@ func TestCookieValueFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestOptionalHeaderValidationAndInjection(t *testing.T) {
+	base := &Data{Cookie: "fake", UserAgent: "test", XBC: "x", UserID: "123", XHash: "hash-fake", XOfRev: "rev-fake"}
+	if err := Validate(base); err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{}
+	AddAuthHeaders(headers, base)
+	if headers["x-hash"] != "hash-fake" || headers["x-of-rev"] != "rev-fake" {
+		t.Fatal("optional headers missing")
+	}
+	base.XHash = "fake\r\nInjected: x"
+	if err := Validate(base); err == nil {
+		t.Fatal("accepted invalid x-hash")
+	}
+	base.XHash = ""
+	base.XOfRev = "a\nsecret"
+	if err := Validate(base); err == nil {
+		t.Fatal("accepted invalid x-of-rev")
+	}
+}

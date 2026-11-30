@@ -39,7 +39,7 @@ func TestAuthOrigin(t *testing.T) {
 }
 
 func TestSessionScopesCredentialsAndDoesNotMutateRequest(t *testing.T) {
-	session := New(&auth.Data{Cookie: "secret-cookie", XBC: "secret-xbc", UserID: "42", UserAgent: "test"})
+	session := New(&auth.Data{Cookie: "secret-cookie", XBC: "secret-xbc", UserID: "42", UserAgent: "test", XHash: "secret-xhash", XOfRev: "fake-revision"})
 	session.rateLimit.enabled = false
 	var captured stdhttp.Header
 	session.client.Transport = roundTripFunc(func(r *stdhttp.Request) (*stdhttp.Response, error) {
@@ -68,6 +68,12 @@ func TestSessionScopesCredentialsAndDoesNotMutateRequest(t *testing.T) {
 		}
 		if got := captured.Get("User-Id"); (got != "") != tc.authenticated {
 			t.Errorf("%s user ID was not scoped correctly", tc.u)
+		}
+		if got := captured.Get("X-Hash"); (got != "") != tc.authenticated || (tc.authenticated && got != "secret-xhash") {
+			t.Errorf("%s x-hash was not scoped correctly", tc.u)
+		}
+		if got := captured.Get("X-Of-Rev"); (got != "") != tc.authenticated || (tc.authenticated && got != "fake-revision") {
+			t.Errorf("%s x-of-rev was not scoped correctly", tc.u)
 		}
 		if len(req.Headers) != 0 {
 			t.Errorf("request headers were mutated: %v", req.Headers)

@@ -23,6 +23,7 @@ fetch("/api/status").then(r => r.json()).then(s => {
   if (s.auth_id_matches === true) status.textContent += "; account ID matches auth_id cookie";
   else if (s.auth_id_matches === false) status.textContent += "; account ID does NOT match auth_id cookie";
   else if (s.auth_loaded) status.textContent += "; auth_id cookie not available to compare";
+  if (s.auth_loaded) status.textContent += "; x-hash: " + (s.x_hash_loaded ? "loaded" : "not loaded") + "; x-of-rev: " + (s.x_of_rev_loaded ? "loaded" : "not loaded");
   button.disabled = !s.auth_loaded;
   document.getElementById("compare").disabled = !s.auth_loaded || !s.rules_loaded;
 }).catch(() => { status.textContent = "Could not check local configuration."; button.disabled = true; document.getElementById("compare").disabled = true; });

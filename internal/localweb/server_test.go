@@ -75,7 +75,7 @@ func TestRulesValidation(t *testing.T) {
 func TestNoAuthSecretsInStatus(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "auth.json")
-	if err := os.WriteFile(path, []byte(`{"auth_cookie":"supersecret","auth_x_bc":"othertoken","auth_user_agent":"test","auth_user_id":"1"}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"auth_cookie":"supersecret","auth_x_bc":"othertoken","auth_user_agent":"test","auth_user_id":"1","auth_x_hash":"hashsecret","auth_x_of_rev":"revsecret"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	s, err := New("127.0.0.1:8080", path, "")
@@ -85,8 +85,11 @@ func TestNoAuthSecretsInStatus(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/api/status", nil)
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
-	if strings.Contains(rr.Body.String(), "supersecret") || strings.Contains(rr.Body.String(), "othertoken") {
+	if strings.Contains(rr.Body.String(), "supersecret") || strings.Contains(rr.Body.String(), "othertoken") || strings.Contains(rr.Body.String(), "hashsecret") || strings.Contains(rr.Body.String(), "revsecret") {
 		t.Fatal("status exposed credentials")
+	}
+	if !strings.Contains(rr.Body.String(), `"x_hash_loaded":true`) || !strings.Contains(rr.Body.String(), `"x_of_rev_loaded":true`) {
+		t.Fatal("missing header status")
 	}
 }
 

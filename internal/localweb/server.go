@@ -188,6 +188,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	result := map[string]any{"auth_loaded": s.credentials != nil, "rules_loaded": s.rules != nil}
 	if s.credentials != nil {
 		result["auth_id_matches"] = authIDMatches(s.credentials)
+		result["x_hash_loaded"] = s.credentials.XHash != ""
+		result["x_of_rev_loaded"] = s.credentials.XOfRev != ""
 	}
 	writeJSON(w, http.StatusOK, result)
 }
