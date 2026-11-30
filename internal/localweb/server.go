@@ -291,7 +291,37 @@ func (s *Server) compareSignature(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	matches := subtle.ConstantTimeCompare([]byte(headers["sign"]), []byte(input.Sign)) == 1
-	writeJSON(w, http.StatusOK, map[string]any{"matches": matches})
+	detail := "match"
+	if !matches {
+		detail = signatureMismatchCategory(headers["sign"], input.Sign)
+		// Some requests are made before a logged-in account is loaded. This
+		// alternate calculation is diagnostic only; it never changes a live
+		// request or exposes the account ID or either signature.
+		guest := map[string]string{"user-id": "0"}
+		if s.credentials.UserID != "0" && auth.CreateSignAt(input.URL, guest, *s.rules, timestamp) == nil && subtle.ConstantTimeCompare([]byte(guest["sign"]), []byte(input.Sign)) == 1 {
+			detail = "guest_match"
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"matches": matches, "detail": detail})
+}
+
+// signatureMismatchCategory emits only a fixed label, never signature parts.
+// It identifies which stage differs without revealing either signature.
+func signatureMismatchCategory(expected, actual string) string {
+	want, got := strings.Split(expected, ":"), strings.Split(actual, ":")
+	if len(want) != 4 || len(got) != 4 {
+		return "unrecognized_format"
+	}
+	if subtle.ConstantTimeCompare([]byte(want[0]), []byte(got[0])) != 1 || subtle.ConstantTimeCompare([]byte(want[3]), []byte(got[3])) != 1 {
+		return "format_differs"
+	}
+	if subtle.ConstantTimeCompare([]byte(want[1]), []byte(got[1])) != 1 {
+		return "hash_differs"
+	}
+	if subtle.ConstantTimeCompare([]byte(want[2]), []byte(got[2])) != 1 {
+		return "checksum_differs"
+	}
+	return "unrecognized_format"
 }
 
 // authIDMatches returns nil when no unambiguous auth_id cookie is available.

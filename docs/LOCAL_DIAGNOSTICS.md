@@ -71,7 +71,10 @@ from the same test account. Paste its exact Request URL and its `time` and
 Use all three values from the same request. Only the URL, time and signature
 are submitted to the local server; no Cookie or other request headers are
 needed. The comparison makes no OnlyFans or other outbound request. The server
-returns only match/no-match and the page clears the input fields after sending.
+returns only match/no-match and a fixed category (such as a differing hash or
+checksum); it does not return signature parts. It also checks whether the
+recorded request matches a guest ID of zero. The page clears the input fields
+after sending.
 
 Use the loopback page on a trusted computer: browser extensions and other local
 processes may be able to access sensitive inputs. These fields may include

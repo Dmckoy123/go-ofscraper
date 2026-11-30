@@ -44,7 +44,15 @@ compareButton.addEventListener("click", async () => {
   try {
     const response = await fetch("/api/compare-signature", {method: "POST", headers: {"Content-Type": "application/json", "X-Local-Request": "1"}, body: JSON.stringify(values)});
     const body = await response.json();
-    compareResult.textContent = response.ok ? (body.matches ? "Signature matches locally." : "Signature does not match locally.") : (body.error || "Comparison failed.");
+    const details = {
+      match: "Signature matches locally.",
+      guest_match: "The signature matches a guest request, not the configured account ID. Choose a request made after signing in.",
+      format_differs: "Signature does not match: prefix or suffix differs from the local rules.",
+      hash_differs: "Signature does not match: the hash part differs. The request inputs, account ID, rules, or signer may differ.",
+      checksum_differs: "Signature does not match: the hash matches but the checksum differs from the local rules.",
+      unrecognized_format: "Signature does not match: the signature format is not recognized."
+    };
+    compareResult.textContent = response.ok ? (details[body.detail] || "Signature comparison completed.") : (body.error || "Comparison failed.");
   } catch (_) { compareResult.textContent = "Local comparison failed."; }
   compareButton.disabled = false;
 });`
