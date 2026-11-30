@@ -139,6 +139,9 @@ func TestBundledRulesAndSigning(t *testing.T) {
 	req.Header.Set("X-Local-Request", "1")
 	rr := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rr, req)
+	if fake.headers["accept"] != "application/json, text/plain, */*" || fake.headers["origin"] != "https://onlyfans.com" || fake.headers["referer"] != "https://onlyfans.com/" {
+		t.Error("missing fixed web API headers")
+	}
 	if rr.Code != 200 || !strings.HasPrefix(fake.headers["sign"], "68816:") || fake.headers["time"] == "" {
 		t.Fatalf("check/signing failed: %d", rr.Code)
 	}
@@ -157,6 +160,9 @@ func TestUpstreamErrorSummaryDoesNotLeak(t *testing.T) {
 		{`{"message":"Please refresh the page."}`, "application/json", "", "upstream requested a page refresh; signing or session state may be involved."},
 		{`{"error":"Please refresh the page"}`, "application/json", "", "upstream requested a page refresh; signing or session state may be involved."},
 		{`{"error":{"message":"supersecret"},"code":123456}`, "application/json", "", "JSON error response; cause not identified."},
+		{`{"error":{"code":117,"message":"supersecret"}}`, "application/json", "", "service error 117; account verification may be required. Check your account in Firefox."},
+		{`{"error":{"code":"301","message":"supersecret"}}`, "application/json", "", "service error 301; the account ID may not match the session."},
+		{`{"error":{"code":401}}`, "application/json", "", "service error 401; signing or authentication may be rejected."},
 		{`<html>supersecret</html>`, "text/html; charset=utf-8", "", "HTML error response; cause not identified."},
 		{`supersecret`, "text/plain", "challenge", "upstream indicated a security challenge; cause not confirmed."},
 		{strings.Repeat("a", 65537), "text/plain", "", "response unavailable or too large; cause unknown."},
@@ -188,5 +194,33 @@ func TestCheckSanitizesUpstreamError(t *testing.T) {
 	s.Handler().ServeHTTP(rr, req)
 	if rr.Code != 502 || !strings.Contains(rr.Body.String(), "upstream requested a page refresh") || strings.Contains(rr.Body.String(), "supersecret") {
 		t.Fatalf("unexpected response: %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestAuthIDComparison(t *testing.T) {
+	for _, tc := range []struct {
+		cookie, userID string
+		want           *bool
+	}{
+		{"sess=secret; auth_id=123", "123", boolPtr(true)},
+		{"auth_id=123; sess=secret", "456", boolPtr(false)},
+		{"secret", "123", nil},
+		{"sess=secret; auth_id=123; auth_id=456", "123", nil},
+		{"sess=secret; auth_id=; auth_id=123", "123", nil},
+	} {
+		got := authIDMatches(&auth.Data{Cookie: tc.cookie, UserID: tc.userID})
+		if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+			t.Fatal("incorrect comparison result")
+		}
+	}
+}
+func boolPtr(b bool) *bool { return &b }
+
+func TestStatusOnlyReportsIDMatchBoolean(t *testing.T) {
+	s := &Server{address: "127.0.0.1:8080", credentials: &auth.Data{Cookie: "auth_id=123456789; sess=supersecret", UserID: "123456789"}}
+	rr := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rr, httptest.NewRequest("GET", "http://127.0.0.1:8080/api/status", nil))
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"auth_id_matches":true`) || strings.Contains(rr.Body.String(), "123456789") || strings.Contains(rr.Body.String(), "supersecret") {
+		t.Fatal("status leaked identity or failed")
 	}
 }

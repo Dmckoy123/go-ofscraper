@@ -110,6 +110,7 @@ export default function App() {
               <Text style={styles.sectionTitle}>Server connected</Text>
               <Text style={styles.status}>Authentication file: {status.auth_loaded ? 'loaded' : 'not loaded'}</Text>
               <Text style={styles.status}>Local signing rules: {status.rules_loaded ? 'loaded' : 'not loaded'}</Text>
+              <Text style={styles.status}>Account ID vs auth_id cookie: {status.auth_id_matches === true ? 'matches' : status.auth_id_matches === false ? 'does not match' : 'not available to compare'}</Text>
               <Pressable accessibilityRole="button" onPress={check} disabled={busy || !status.auth_loaded} style={[styles.button, (busy || !status.auth_loaded) && styles.disabled]}>
                 <Text style={styles.buttonText}>Check OnlyFans account</Text>
               </Pressable>

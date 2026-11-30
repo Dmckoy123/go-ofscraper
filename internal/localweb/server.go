@@ -180,7 +180,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"auth_loaded": s.credentials != nil, "rules_loaded": s.rules != nil})
+	result := map[string]any{"auth_loaded": s.credentials != nil, "rules_loaded": s.rules != nil}
+	if s.credentials != nil {
+		result["auth_id_matches"] = authIDMatches(s.credentials)
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -196,6 +200,11 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req := gohttp.NewRequest(meURL)
+	// Match the ordinary web API's non-secret request headers. Authentication
+	// headers are applied separately by the origin-scoped session client.
+	req.Headers["accept"] = "application/json, text/plain, */*"
+	req.Headers["origin"] = "https://onlyfans.com"
+	req.Headers["referer"] = "https://onlyfans.com/"
 	if s.rules != nil {
 		req.Headers["user-id"] = s.credentials.UserID
 		if err := auth.CreateSign(meURL, req.Headers, *s.rules); err != nil {
@@ -228,6 +237,28 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"id": string(profile.ID), "name": profile.Name, "username": profile.Username})
 }
 
+// authIDMatches returns nil when no unambiguous auth_id cookie is available.
+// It exposes only a boolean, never a cookie or account identifier.
+func authIDMatches(credentials *auth.Data) *bool {
+	cookies, err := http.ParseCookie(auth.MakeCookies(credentials))
+	if err != nil {
+		return nil
+	}
+	var id string
+	count := 0
+	for _, cookie := range cookies {
+		if cookie.Name == "auth_id" {
+			id = cookie.Value
+			count++
+		}
+	}
+	if count != 1 || id == "" {
+		return nil
+	}
+	matches := id == credentials.UserID
+	return &matches
+}
+
 // summarizeUpstreamError returns only fixed phrases. Never return the response
 // body, upstream headers, unknown messages, or dynamic upstream error codes:
 // any of them could include session data or account identifiers.
@@ -246,11 +277,13 @@ func summarizeUpstreamError(resp *gohttp.Response) string {
 	if json.Valid(body) {
 		var envelope struct {
 			Message string          `json:"message"`
+			Code    json.RawMessage `json:"code"`
 			Error   json.RawMessage `json:"error"`
 		}
 		_ = json.Unmarshal(body, &envelope)
 		var nested struct {
-			Message string `json:"message"`
+			Message string          `json:"message"`
+			Code    json.RawMessage `json:"code"`
 		}
 		_ = json.Unmarshal(envelope.Error, &nested)
 		var errorText string
@@ -258,6 +291,18 @@ func summarizeUpstreamError(resp *gohttp.Response) string {
 		for _, msg := range []string{envelope.Message, nested.Message, errorText} {
 			if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(msg), "."), "please refresh the page") {
 				return "upstream requested a page refresh; signing or session state may be involved."
+			}
+		}
+		if resp.StatusCode == http.StatusBadRequest {
+			for _, code := range []json.RawMessage{envelope.Code, nested.Code} {
+				switch string(bytes.TrimSpace(code)) {
+				case `117`, `"117"`:
+					return "service error 117; account verification may be required. Check your account in Firefox."
+				case `301`, `"301"`:
+					return "service error 301; the account ID may not match the session."
+				case `401`, `"401"`:
+					return "service error 401; signing or authentication may be rejected."
+				}
 			}
 		}
 		return "JSON error response; cause not identified."

@@ -55,9 +55,12 @@ rejection. A response error is not evidence of a secure or insecure paywall.
 
 On a failed account check, the diagnostic reports the HTTP status and a fixed
 category (for example, JSON error, HTML error, security challenge indication,
-or a refresh-page message). It never displays or logs the upstream error body,
+a refresh-page message, or certain recognized service error codes). It never displays or logs the upstream error body,
 headers, arbitrary messages, or account credentials. These categories do not
 prove the cause; do not share raw browser requests, responses, or cookies.
+When an unambiguous `auth_id` cookie is present, status also reports whether
+it matches `auth_user_id`, without displaying either value. This is only a
+consistency check, not proof that either is correct.
 
 ## Security boundaries and limitations
 
