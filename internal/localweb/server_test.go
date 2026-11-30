@@ -92,14 +92,16 @@ func TestNoAuthSecretsInStatus(t *testing.T) {
 
 // The browser cannot select an upstream or receive auth values in the result.
 type fakeSession struct {
-	requested string
-	headers   map[string]string
-	status    int
+	requested  string
+	headers    map[string]string
+	omitUserID bool
+	status     int
 }
 
 func (f *fakeSession) Do(_ context.Context, req *gohttp.Request) (*gohttp.Response, error) {
 	f.requested = req.URL
 	f.headers = req.Headers
+	f.omitUserID = req.OmitUserID
 	return &gohttp.Response{StatusCode: f.status, Body: io.NopCloser(strings.NewReader(`{"id":123,"name":"Test","username":"test","private":"not returned"}`))}, nil
 }
 func (f *fakeSession) Close() error { return nil }
@@ -141,6 +143,9 @@ func TestBundledRulesAndSigning(t *testing.T) {
 	s.Handler().ServeHTTP(rr, req)
 	if fake.headers["accept"] != "application/json, text/plain, */*" || fake.headers["origin"] != "https://onlyfans.com" || fake.headers["referer"] != "https://onlyfans.com/" {
 		t.Error("missing fixed web API headers")
+	}
+	if fake.omitUserID || fake.headers["user-id"] != "123" {
+		t.Error("signed diagnostic request must keep the configured user ID")
 	}
 	if rr.Code != 200 || !strings.HasPrefix(fake.headers["sign"], "68816:") || fake.headers["time"] == "" {
 		t.Fatalf("check/signing failed: %d", rr.Code)

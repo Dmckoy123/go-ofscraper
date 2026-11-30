@@ -66,6 +66,9 @@ func TestSessionScopesCredentialsAndDoesNotMutateRequest(t *testing.T) {
 		if got := captured.Get("X-Bc"); (got != "") != tc.authenticated {
 			t.Errorf("%s x-bc = %q", tc.u, got)
 		}
+		if got := captured.Get("User-Id"); (got != "") != tc.authenticated {
+			t.Errorf("%s user ID was not scoped correctly", tc.u)
+		}
 		if len(req.Headers) != 0 {
 			t.Errorf("request headers were mutated: %v", req.Headers)
 		}

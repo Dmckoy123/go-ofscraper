@@ -216,7 +216,10 @@ func (s *Server) check(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "Unable to sign request; check local signing rules."})
 			return
 		}
-		req.OmitUserID = s.rules.RemoveUserID
+		// Keep user-id on this authenticated diagnostic request. Some rule
+		// snapshots suggest removing it, but Firefox can send the header on
+		// successful signed requests. Whether this endpoint accepts it is
+		// not yet verified against the live service.
 	}
 	resp, err := s.session.Do(r.Context(), req)
 	if err != nil {

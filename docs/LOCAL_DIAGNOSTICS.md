@@ -49,7 +49,10 @@ To replace the snapshot with an already available **local** JSON file, pass
 `static_param`, `format`, `checksum_constant`, and nonempty
 `checksum_indexes`. Both `{}:{:x}`-style and `%s:%d`/`%s:%x`-style templates
 are accepted. A rules `app_token` is used only when the auth file has none.
-The supported `remove_headers` values are `user_id` and `user-id`.
+The supported `remove_headers` values are `user_id` and `user-id`. For the
+account check, those removal directives are currently ignored and the
+configured user ID is sent: this is an unverified compatibility attempt based
+on an observed browser request. Other OnlyFans endpoints may differ.
 Even with valid rules, authentication or OnlyFans changes can still cause
 rejection. A response error is not evidence of a secure or insecure paywall.
 
