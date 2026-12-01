@@ -144,6 +144,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/status", s.status)
 	mux.HandleFunc("/api/check", s.check)
 	mux.HandleFunc("/api/chat", s.chat)
+	mux.HandleFunc("/api/chat-unpaid-test", s.chat)
 	mux.HandleFunc("/api/compare-signature", s.compareSignature)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

@@ -4,12 +4,13 @@ const indexHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Local diagnostics</title></head>
 <body><main><h1>Local OnlyFans diagnostics</h1>
 <p>This interface runs on your computer. The account check contacts OnlyFans over the internet.</p>
-<p>Use a test account that is authorized to access the creator content. This is an account connectivity check, not a scraper or a paywall security test.</p>
+<p>Use a test account that is authorized to access the creator content. This is an experimental diagnostic, not a complete scraper or comprehensive security test.</p>
 <p id="status">Checking local configuration…</p><button id="check" type="button">Check account connection</button>
 <pre id="result"></pre>
 <section><h2>Test conversation</h2>
 <p>Enter the numeric ID of the other account. Only open conversations you are authorized to test. Photo/video URLs are sent to your browser and may grant access; keep them private. Media loads directly from the CDN.</p>
 <p><label>Other account ID <input id="chat-id" type="text" inputmode="numeric" autocomplete="off"></label> <button id="chat-load" type="button">Load messages</button></p>
+<p><label><input id="unpaid-test" type="checkbox"> Test up to five locked full/source URLs without account credentials</label> (requests one byte from the CDN; only for content you own or are authorized to test).</p>
 <p id="chat-status"></p><div id="chat-messages"></div><button id="chat-next" type="button" hidden>Load older messages</button></section>
 <section><h2>Compare a Firefox signature locally</h2>
 <p>This offline comparison does not contact OnlyFans. Use the URL, time, and sign from one successful Firefox API request. Keep these values private; paste them only into this local page, never in chat.</p>
@@ -48,7 +49,7 @@ async function loadChat(older) {
   if (!older || id !== currentChat) { chatMessages.replaceChildren(); nextId = ""; }
   currentChat = id; chatLoad.disabled = true; chatNext.hidden = true; chatStatus.textContent = "Loading messages…";
   try {
-    const response = await fetch("/api/chat", {method: "POST", headers: {"Content-Type": "application/json", "X-Local-Request": "1"}, body: JSON.stringify({chat_id: id, before_id: older ? nextId : ""})});
+    const response = await fetch(document.getElementById("unpaid-test").checked ? "/api/chat-unpaid-test" : "/api/chat", {method: "POST", headers: {"Content-Type": "application/json", "X-Local-Request": "1"}, body: JSON.stringify({chat_id: id, before_id: older ? nextId : ""})});
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || "Chat request failed.");
     for (const msg of body.messages) {
@@ -56,7 +57,7 @@ async function loadChat(older) {
       const heading = document.createElement("h3"); heading.textContent = "Message " + msg.id + (msg.created_at ? " · " + msg.created_at : ""); article.append(heading);
       if (msg.text) { const text = document.createElement("p"); text.textContent = msg.text; article.append(text); }
       for (const media of msg.media) {
-        if (media.state !== "available") { const p = document.createElement("p"); p.textContent = media.type + ": " + media.state; article.append(p); continue; }
+        if (media.state !== "available") { const p = document.createElement("p"); p.textContent = media.type + ": " + media.state + (media.unpaid_test ? " — " + media.unpaid_test : "") + (media.drm_metadata ? " — " + media.drm_metadata : ""); article.append(p); continue; }
         const element = document.createElement(media.type === "photo" ? "img" : "video");
         element.src = media.url; element.referrerPolicy = "no-referrer"; element.loading = "lazy"; element.width = 480;
         if (media.type === "photo") element.alt = "Photo in message"; else { element.controls = true; element.preload = "metadata"; }

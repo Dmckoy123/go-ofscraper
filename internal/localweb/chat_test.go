@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -145,5 +146,90 @@ func TestChatMalformedAndOversizedResponse(t *testing.T) {
 		if _, err := parseChat(strings.NewReader(body)); err == nil {
 			t.Fatal("invalid response accepted")
 		}
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestUnpaidProbe(t *testing.T) {
+	page, err := parseChat(strings.NewReader(fakeChat))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.URL.Host != "cdn2.onlyfans.com" || r.Header.Get("Range") != "bytes=0-0" || r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+			t.Fatal("unsafe request")
+		}
+		return &http.Response{StatusCode: 206, Header: http.Header{"Content-Type": []string{"image/jpeg"}}, Body: io.NopCloser(strings.NewReader("x"))}, nil
+	})}
+	probeLockedMedia(context.Background(), &page, client)
+	if calls != 1 || !strings.HasPrefix(page.Messages[0].Media[2].UnpaidTest, "HTTP 206:") || !strings.Contains(page.Messages[0].Media[2].UnpaidTest, "one byte") || page.Messages[0].Media[2].DRMMetadata != "non-null files.drm field not found" {
+		t.Fatal("locked URL not tested")
+	}
+	b, err := json.Marshal(page)
+	if err != nil || strings.Contains(string(b), "locked.jpg") {
+		t.Fatal("locked URL leaked")
+	}
+}
+func TestUnpaidProbeDenialAndRedirect(t *testing.T) {
+	for _, tc := range []struct {
+		code     int
+		expected string
+	}{{401, "HTTP 401: access denied"}, {403, "HTTP 403: access denied"}, {302, "HTTP 302: inconclusive HTTP response"}, {200, "HTTP 200: response was not identified as media; inconclusive"}} {
+		client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: tc.code, Header: http.Header{"Content-Type": []string{"text/html"}, "Location": []string{"https://evil.test"}}, Body: io.NopCloser(strings.NewReader("x"))}, nil
+		}), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		if got := probeUnpaid(context.Background(), client, "https://cdn2.onlyfans.com/test", "photo"); got != tc.expected {
+			t.Errorf("%d got %q", tc.code, got)
+		}
+	}
+}
+
+func TestUnpaidProbeLimitAndUnsupported(t *testing.T) {
+	page := chatPage{Messages: []chatMessage{{Media: []chatMedia{
+		{State: "locked", Type: "photo"},
+		{State: "locked", Type: "photo", lockedURL: "https://evil.test/x"},
+		{State: "locked", Type: "photo", lockedURL: "https://cdn2.onlyfans.com/1"},
+		{State: "locked", Type: "photo", lockedURL: "https://cdn2.onlyfans.com/2"},
+		{State: "locked", Type: "photo", lockedURL: "https://cdn2.onlyfans.com/3"},
+		{State: "locked", Type: "photo", lockedURL: "https://cdn2.onlyfans.com/4"},
+		{State: "locked", Type: "photo", lockedURL: "https://cdn2.onlyfans.com/5"},
+		{State: "locked", Type: "photo", lockedURL: "https://cdn2.onlyfans.com/6"},
+	}}}}
+	calls := 0
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return &http.Response{StatusCode: 403, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
+	probeLockedMedia(context.Background(), &page, client)
+	m := page.Messages[0].Media
+	if calls != 5 || m[0].UnpaidTest != "no full/source URL in response" || m[1].UnpaidTest != "URL host unsupported; not tested" || m[7].UnpaidTest != "test limit reached" {
+		t.Fatal("unexpected test limit or result")
+	}
+}
+
+func TestLockedDRMIndicatorIsOptInAndDoesNotLeak(t *testing.T) {
+	fixture := `{"list":[{"id":1,"media":[{"id":2,"type":"video","canView":false,"files":{"drm":{"manifest":{"dash":"secret-drm-url"}}}}]}]}`
+	page, err := parseChat(strings.NewReader(fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := json.Marshal(page)
+	if strings.Contains(string(before), "drm_metadata") || strings.Contains(string(before), "secret-drm-url") {
+		t.Fatal("unexpected diagnostic or leak")
+	}
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) { t.Fatal("unexpected request"); return nil, nil })}
+	probeLockedMedia(context.Background(), &page, client)
+	m := page.Messages[0].Media[0]
+	if m.DRMMetadata != "non-null files.drm field present" || m.UnpaidTest != "no full/source URL in response" {
+		t.Fatal("wrong diagnostic")
+	}
+	after, _ := json.Marshal(page)
+	if strings.Contains(string(after), "secret-drm-url") {
+		t.Fatal("DRM data leaked")
 	}
 }

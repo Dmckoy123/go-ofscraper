@@ -1,6 +1,7 @@
 package localweb
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"gofscraper/internal/auth"
 	gohttp "gofscraper/internal/http"
@@ -16,10 +18,14 @@ import (
 // The chat test uses a deliberately small subset of the unverified upstream
 // schema. Identifiers are strings so JavaScript cannot round large integers.
 type chatMedia struct {
-	ID    string `json:"id"`
-	Type  string `json:"type"`
-	State string `json:"state"`
-	URL   string `json:"url,omitempty"`
+	ID             string `json:"id"`
+	Type           string `json:"type"`
+	State          string `json:"state"`
+	URL            string `json:"url,omitempty"`
+	UnpaidTest     string `json:"unpaid_test,omitempty"`
+	DRMMetadata    string `json:"drm_metadata,omitempty"`
+	lockedURL      string
+	hasDRMMetadata bool
 }
 type chatMessage struct {
 	ID        string      `json:"id"`
@@ -145,6 +151,11 @@ func parseChat(body io.Reader) (chatPage, error) {
 				}
 			} else if item.CanView != nil {
 				out.State = "locked"
+				out.hasDRMMetadata = len(item.Files.DRM) > 0 && strings.TrimSpace(string(item.Files.DRM)) != "null"
+				out.lockedURL = item.Files.Full.URL
+				if out.lockedURL == "" {
+					out.lockedURL = item.Files.Source.URL
+				}
 			}
 			msg.Media = append(msg.Media, out)
 		}
@@ -210,5 +221,82 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "Chat response format not recognized. No response data was logged."})
 		return
 	}
+	if r.URL.Path == "/api/chat-unpaid-test" {
+		probeLockedMedia(r.Context(), &page, newUnpaidProbeClient())
+	}
 	writeJSON(w, http.StatusOK, page)
+}
+
+// A deliberately credential-free client: do not follow redirects or use a
+// proxy, cookie jar, or authenticated session. Never log URL or errors.
+func newUnpaidProbeClient() *http.Client {
+	return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil, DisableCompression: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func probeLockedMedia(ctx context.Context, page *chatPage, client *http.Client) {
+	defer client.CloseIdleConnections()
+	remaining := 5
+	for i := range page.Messages {
+		for j := range page.Messages[i].Media {
+			m := &page.Messages[i].Media[j]
+			if m.State != "locked" {
+				continue
+			}
+			if m.hasDRMMetadata {
+				m.DRMMetadata = "non-null files.drm field present"
+			} else {
+				m.DRMMetadata = "non-null files.drm field not found"
+			}
+			if m.lockedURL == "" {
+				m.UnpaidTest = "no full/source URL in response"
+				continue
+			}
+			if !allowedMediaURL(m.lockedURL) {
+				m.UnpaidTest = "URL host unsupported; not tested"
+				continue
+			}
+			if remaining == 0 {
+				m.UnpaidTest = "test limit reached"
+				continue
+			}
+			remaining--
+			m.UnpaidTest = probeUnpaid(ctx, client, m.lockedURL, m.Type)
+		}
+	}
+}
+
+// Inspect at most one byte; a successful response is evidence of access to a
+// media-looking response, not proof it is the original or the entire file.
+func probeUnpaid(ctx context.Context, client *http.Client, target, kind string) string {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return "inconclusive"
+	}
+	req.Header.Set("Range", "bytes=0-0")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "request failed; inconclusive"
+	}
+	defer resp.Body.Close()
+	status := fmt.Sprintf("HTTP %d: ", resp.StatusCode)
+	if resp.StatusCode == 401 || resp.StatusCode == 403 {
+		return status + "access denied"
+	}
+	if resp.StatusCode != 200 && resp.StatusCode != 206 {
+		return status + "inconclusive HTTP response"
+	}
+	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+	prefix := "image/"
+	if kind == "video" {
+		prefix = "video/"
+	}
+	if !strings.HasPrefix(contentType, prefix) {
+		return status + "response was not identified as media; inconclusive"
+	}
+	var one [1]byte
+	if _, err := io.ReadFull(resp.Body, one[:]); err != nil {
+		return status + "empty or unreadable response; inconclusive"
+	}
+	return status + "media response reachable without account credentials (one byte); full file not verified"
 }

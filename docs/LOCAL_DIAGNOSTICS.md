@@ -1,7 +1,7 @@
 # Local browser diagnostics
 
 This is a small **account diagnostic and experimental test-conversation viewer**,
-not a complete scraper or a paywall test. It runs a Go HTTP server on
+not a complete scraper or a comprehensive paywall security test. It runs a Go HTTP server on
 `127.0.0.1` on your computer. When you click the account check or load a
 conversation, the server makes an HTTPS request to OnlyFans. Displayable media
 load directly from the CDN in the browser. OnlyFans is remote, so internet access is
@@ -137,3 +137,29 @@ Images/videos load **directly from the CDN in the browser**, not through the Go
 server; the browser (including extensions) and CDN can see the URL, and its
 session, referrer, and network policy may affect playback. Do not paste session
 values or signed URLs into bug reports. Only test content the account can access.
+
+### Unpaid locked-media check
+
+Use the unpaid test account's auth file. In the local page, check **Test up to
+five locked full/source URLs without account credentials**, then load the
+conversation containing content you own. The server examines only the fields
+`files.full.url` and `files.source.url` on items whose `canView` is false. If
+one is present on the exact allowed CDN host, it makes an unauthenticated range
+request for the first byte (up to five per page); the server reads at most one
+byte and discards it. It does not follow redirects, send the account's cookies,
+log URLs, or save media. The CDN may still see the URL and your IP address.
+
+For each locked item, the result displays whether a non-null `files.drm` field
+was present, and for each HTTP response it shows the numeric status. Missing
+metadata does not prove DRM is absent; presence does not establish that DRM is
+active or identify its scheme. The status alone does not prove why access was
+denied. No raw headers or response bodies from the media probe are displayed or logged.
+
+A media-type response with a byte is evidence that *some* media bytes were
+returned without account credentials, not proof that it is the original, full
+file or that the whole file is downloadable. A denial applies only to that URL
+and request. Missing URLs, unsupported hosts, HTTP redirects, and other errors
+are inconclusive; this does not exercise DRM manifests, license systems,
+previews, alternate APIs, or other client techniques. The upstream schema may
+change. Do not share signed URLs, cookies, or raw responses when reporting a
+result. This test does not purchase or unlock content.
