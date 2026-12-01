@@ -121,6 +121,9 @@ func (sm *SessionManager) Do(ctx context.Context, req *Request) (*Response, erro
 		}
 	}
 	sm.mu.RUnlock()
+	if req.OmitUserID {
+		httpReq.Header.Del("user-id")
+	}
 
 	sm.totalRequests.Add(1)
 

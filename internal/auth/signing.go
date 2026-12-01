@@ -1,89 +1,108 @@
-// =============================================================================
-// FILE: internal/auth/signing.go
-// PURPOSE: SHA1-based request signing algorithm. Creates the "sign" and "time"
-//          headers required by the OF API using dynamic signature rules fetched
-//          from external providers. Exact port of Python
-//          utils/auth/request.py create_login_sign.
-// =============================================================================
-
+// Package auth contains request signing and authentication helpers.
 package auth
 
 import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
-	"math"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// ---------------------------------------------------------------------------
-// Signature parameters (from dynamic rules)
-// ---------------------------------------------------------------------------
-
-// SignatureParams holds the dynamic signing parameters fetched from a provider.
+// SignatureParams describes one snapshot of dynamic signing rules.
 type SignatureParams struct {
-	StaticParam      string // Static portion of the sign message
-	Format           string // Format string for the final sign value
-	ChecksumConstant int    // Constant added to checksum
-	ChecksumIndexes  []int  // Character indexes in SHA1 hex for checksum
-	AppToken         string // App token override (if provided by rules)
-	Prefix           string // Sign prefix
-	Suffix           string // Sign suffix
+	StaticParam      string
+	Format           string
+	ChecksumConstant int
+	ChecksumIndexes  []int
+	AppToken         string
+	Prefix           string
+	Suffix           string
+	RemoveUserID     bool
 }
 
-// ---------------------------------------------------------------------------
-// Sign creation
-// ---------------------------------------------------------------------------
-
-// CreateSign generates the "sign" and "time" headers for an API request.
-// This is the exact algorithm used by the OF web client.
-//
-// Parameters:
-//   - link: The full request URL (path + query used for signing).
-//   - headers: The request headers map — "sign" and "time" are set in place.
-//   - params: Dynamic signature parameters from a provider.
-func CreateSign(link string, headers map[string]string, params SignatureParams) {
-	// Current time in milliseconds.
-	time2 := strconv.FormatInt(time.Now().UnixMilli(), 10)
-
-	// Extract path + query from the URL.
-	u, err := url.Parse(link)
-	if err != nil {
-		return
+// ValidateSignatureParams rejects unknown templates instead of silently
+// producing a malformed signature. Both the common Python template and the
+// original Go-style local template are supported.
+func ValidateSignatureParams(p SignatureParams) error {
+	if p.StaticParam == "" || len(p.StaticParam) > 1024 || len(p.ChecksumIndexes) == 0 || len(p.ChecksumIndexes) > 4096 || p.ChecksumConstant < -1000000000 || p.ChecksumConstant > 1000000000 {
+		return fmt.Errorf("invalid signature parameters")
 	}
-	path := u.Path
+	for _, i := range p.ChecksumIndexes {
+		if i < 0 || i >= 40 {
+			return fmt.Errorf("invalid signing checksum index")
+		}
+	}
+	if len(p.Format) > 1024 || strings.ContainsAny(p.Format, "\r\n") {
+		return fmt.Errorf("invalid signing format")
+	}
+	if strings.Count(p.Format, "{}") == 1 && strings.Count(p.Format, "{:x}") == 1 {
+		rest := strings.Replace(p.Format, "{}", "", 1)
+		rest = strings.Replace(rest, "{:x}", "", 1)
+		if !strings.ContainsAny(rest, "{}%") && strings.Index(p.Format, "{}") < strings.Index(p.Format, "{:x}") {
+			return nil
+		}
+	}
+	if strings.Count(p.Format, "%s") == 1 && (strings.Count(p.Format, "%d")+strings.Count(p.Format, "%x")) == 1 {
+		rest := strings.Replace(p.Format, "%s", "", 1)
+		rest = strings.Replace(rest, "%d", "", 1)
+		rest = strings.Replace(rest, "%x", "", 1)
+		if !strings.ContainsAny(rest, "{}%") && strings.Index(p.Format, "%s") < strings.LastIndex(p.Format, "%") {
+			return nil
+		}
+	}
+	return fmt.Errorf("unsupported signing format")
+}
+
+// CreateSign generates time and sign headers using the current time.
+func CreateSign(link string, headers map[string]string, params SignatureParams) error {
+	return createSignAt(link, headers, params, time.Now().UnixMilli())
+}
+
+// CreateSignAt signs for a specific millisecond timestamp. This is useful for
+// comparing a recorded request offline; it does not perform any network I/O.
+func CreateSignAt(link string, headers map[string]string, params SignatureParams, timestampMillis int64) error {
+	return createSignAt(link, headers, params, timestampMillis)
+}
+
+func createSignAt(link string, headers map[string]string, params SignatureParams, now int64) error {
+	if err := ValidateSignatureParams(params); err != nil {
+		return err
+	}
+	if headers == nil || headers["user-id"] == "" {
+		return fmt.Errorf("missing signing user id")
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Host == "" || u.Scheme == "" {
+		return fmt.Errorf("invalid signing URL")
+	}
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
 	if u.RawQuery != "" {
 		path += "?" + u.RawQuery
 	}
-
-	// Build the message: static_param\ntime\npath\nuser_id
-	msg := strings.Join([]string{
-		params.StaticParam,
-		time2,
-		path,
-		headers["user-id"],
-	}, "\n")
-
-	// SHA1 hash of the message.
-	h := sha1.New()
-	h.Write([]byte(msg))
-	sha1Hex := hex.EncodeToString(h.Sum(nil))
-
-	// Calculate checksum from specific character positions.
-	checksum := 0
+	timestamp := strconv.FormatInt(now, 10)
+	digest := sha1.Sum([]byte(strings.Join([]string{params.StaticParam, timestamp, path, headers["user-id"]}, "\n")))
+	hash := hex.EncodeToString(digest[:])
+	checksum := params.ChecksumConstant
 	for _, idx := range params.ChecksumIndexes {
-		if idx < len(sha1Hex) {
-			checksum += int(sha1Hex[idx])
-		}
+		checksum += int(hash[idx])
 	}
-	checksum += params.ChecksumConstant
-
-	// Build the sign value using the format template.
-	sign := fmt.Sprintf(params.Format, sha1Hex, int(math.Abs(float64(checksum))))
-
+	if checksum < 0 {
+		checksum = -checksum
+	}
+	var sign string
+	if strings.Contains(params.Format, "{}") {
+		sign = strings.Replace(params.Format, "{}", hash, 1)
+		sign = strings.Replace(sign, "{:x}", strconv.FormatInt(int64(checksum), 16), 1)
+	} else {
+		sign = fmt.Sprintf(params.Format, hash, checksum)
+	}
 	headers["sign"] = sign
-	headers["time"] = time2
+	headers["time"] = timestamp
+	return nil
 }

@@ -69,6 +69,8 @@ A loopback-only browser interface can check an account connection without
 exposing the authentication file to the browser. It is **not** a complete
 scraper or a paywall test. See [Local diagnostics](docs/LOCAL_DIAGNOSTICS.md)
 for setup, security boundaries, and current limitations.
+For the Expo Snack client and opt-in private-network API, see
+[Expo Snack diagnostics](docs/EXPO_SNACK.md).
 
 ```bash
 gofscraper serve
@@ -80,10 +82,12 @@ GoFScraper requires OnlyFans authentication credentials. Create an auth file at 
 
 ```json
 {
-  "auth_cookie": "your-sess-cookie-value",
+  "auth_cookie": "your-sess-value-or-full-cookie-header",
   "auth_user_agent": "your-browser-user-agent",
   "auth_x_bc": "your-x-bc-token",
   "auth_user_id": "your-numeric-user-id",
+  "auth_x_hash": "optional-x-hash-header-value",
+  "auth_x_of_rev": "optional-x-of-rev-header-value",
   "auth_app_token": "33d57ade8c02dbc5a333db99ff9ae26a"
 }
 ```
@@ -94,9 +98,11 @@ GoFScraper requires OnlyFans authentication credentials. Create an auth file at 
 2. Open DevTools (F12) > Network tab
 3. Navigate to any page and find a request to `onlyfans.com/api2/v2/`
 4. From the request headers, copy:
-   - `cookie` (the `sess=` value) -> `auth_cookie`
+   - `cookie` (either the `sess` value alone, or the entire Cookie header value including all `name=value` pairs) -> `auth_cookie`
    - `user-agent` -> `auth_user_agent`
    - `x-bc` -> `auth_x_bc`
+   - `x-hash` -> `auth_x_hash` (optional)
+   - `x-of-rev` -> `auth_x_of_rev` (optional)
    - `user-id` -> `auth_user_id`
 
 Or use the interactive auth setup:

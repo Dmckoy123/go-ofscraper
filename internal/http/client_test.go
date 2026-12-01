@@ -39,7 +39,7 @@ func TestAuthOrigin(t *testing.T) {
 }
 
 func TestSessionScopesCredentialsAndDoesNotMutateRequest(t *testing.T) {
-	session := New(&auth.Data{Cookie: "secret-cookie", XBC: "secret-xbc", UserID: "42", UserAgent: "test"})
+	session := New(&auth.Data{Cookie: "secret-cookie", XBC: "secret-xbc", UserID: "42", UserAgent: "test", XHash: "secret-xhash", XOfRev: "fake-revision"})
 	session.rateLimit.enabled = false
 	var captured stdhttp.Header
 	session.client.Transport = roundTripFunc(func(r *stdhttp.Request) (*stdhttp.Response, error) {
@@ -66,6 +66,15 @@ func TestSessionScopesCredentialsAndDoesNotMutateRequest(t *testing.T) {
 		if got := captured.Get("X-Bc"); (got != "") != tc.authenticated {
 			t.Errorf("%s x-bc = %q", tc.u, got)
 		}
+		if got := captured.Get("User-Id"); (got != "") != tc.authenticated {
+			t.Errorf("%s user ID was not scoped correctly", tc.u)
+		}
+		if got := captured.Get("X-Hash"); (got != "") != tc.authenticated || (tc.authenticated && got != "secret-xhash") {
+			t.Errorf("%s x-hash was not scoped correctly", tc.u)
+		}
+		if got := captured.Get("X-Of-Rev"); (got != "") != tc.authenticated || (tc.authenticated && got != "fake-revision") {
+			t.Errorf("%s x-of-rev was not scoped correctly", tc.u)
+		}
 		if len(req.Headers) != 0 {
 			t.Errorf("request headers were mutated: %v", req.Headers)
 		}
@@ -87,5 +96,46 @@ func TestAuthenticatedRedirectNotFollowed(t *testing.T) {
 	defer resp.Close()
 	if resp.StatusCode != 302 || calls != 1 {
 		t.Fatalf("status %d, requests %d", resp.StatusCode, calls)
+	}
+}
+
+func TestOmitUserIDAfterAuthInjection(t *testing.T) {
+	session := New(&auth.Data{Cookie: "secret", UserID: "42", XBC: "test", UserAgent: "test"})
+	session.rateLimit.enabled = false
+	session.client.Transport = roundTripFunc(func(r *stdhttp.Request) (*stdhttp.Response, error) {
+		if r.Header.Get("user-id") != "" || r.Header.Get("Cookie") == "" {
+			t.Error("header removal or auth injection failed")
+		}
+		return &stdhttp.Response{StatusCode: 200, Header: make(stdhttp.Header), Body: io.NopCloser(strings.NewReader("ok")), Request: r}, nil
+	})
+	req := NewRequest("https://onlyfans.com/api2/v2/users/me")
+	req.OmitUserID = true
+	req.Headers["user-id"] = "42"
+	resp, err := session.Do(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Close()
+}
+
+func TestFullCookieHeaderScopedToOnlyFans(t *testing.T) {
+	session := New(&auth.Data{Cookie: "auth_id=42; sess=secret; extra=test", UserID: "42", XBC: "x", UserAgent: "test"})
+	session.rateLimit.enabled = false
+	session.client.Transport = roundTripFunc(func(r *stdhttp.Request) (*stdhttp.Response, error) {
+		want := ""
+		if r.URL.Host == "onlyfans.com" {
+			want = "auth_id=42; sess=secret; extra=test"
+		}
+		if r.Header.Get("Cookie") != want {
+			t.Error("cookie header incorrectly constructed or scoped")
+		}
+		return &stdhttp.Response{StatusCode: 200, Header: make(stdhttp.Header), Body: io.NopCloser(strings.NewReader("ok")), Request: r}, nil
+	})
+	for _, u := range []string{"https://onlyfans.com/api2/v2/users/me", "https://other.example/"} {
+		resp, err := session.Do(context.Background(), NewRequest(u))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Close()
 	}
 }

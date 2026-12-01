@@ -20,6 +20,7 @@ Open the address printed by the program (normally `http://127.0.0.1:8080/`).
 Stop it with Ctrl+C. `--port 0` chooses a free port. The server deliberately
 cannot bind to a public interface; it is not intended for remote access,
 shared machines, browser-based cloud previews, or deployment on the internet.
+A separate opt-in HTTPS API for Expo is documented in [Expo Snack diagnostics](EXPO_SNACK.md).
 Other programs running as your user can still access localhost.
 
 By default, the server looks for an auth file at the platform's Go user config
@@ -28,22 +29,77 @@ directory, under `gofscraper/auth.json`. Supply another path with
 browser never receives its contents. Restart after changing it. If no file is
 found, the page starts but the account check is disabled. Keep the file private
 and never upload it or share it in a bug report. See the existing README for
-the auth JSON fields. Use a separate test account, not your creator session.
+the auth JSON fields. `auth_cookie` accepts either just the `sess` value or
+the entire Cookie request-header value from the same Firefox session, without
+the `Cookie:` label. A full header sends additional session and tracking
+cookies to OnlyFans, so treat it as sensitive. Use a separate test account,
+not your creator session.
 
-The API may require current request-signing rules. To use an already available
-**local** JSON file, pass `--rules-file /path/to/rules.json`. The file must
-contain `static_param`, `format`, `checksum_constant`, and nonempty
-`checksum_indexes`. This diagnostic does not fetch signing rules from any
-third-party service. Even with a rules file, OnlyFans may reject a request:
-the repository's signing and authentication code has not been verified
-against the current service. A 401/403 or other error is not evidence of a
-secure or insecure paywall.
+Optional `auth_x_hash` and `auth_x_of_rev` fields may contain the respective
+Firefox request-header values from the same logged-in session. When present,
+they are sent only to the exact OnlyFans HTTPS origin by the diagnostic's
+session client. They are not shown on the page; status reports only whether
+they were loaded. Treat `x-hash` as sensitive and never share it. These fields
+are an unverified compatibility option and may become stale.
+
+The diagnostic includes a snapshot of signing-rule **data**, so there is no
+need to create a rules file. The snapshot is from the third-party
+[mikigoalie/onlyfans-rulegen repository](https://github.com/mikigoalie/onlyfans-rulegen/blob/1efdbdfd702a03adeeee85189a826fdd9f428c0d/dynamic-rules.json),
+commit `1efdbdfd702a03adeeee85189a826fdd9f428c0d`, revision
+`202611271546-053fafb120`. It is not an official OnlyFans source, has not been
+verified against a live account, and can become stale at any time. The JSON is
+embedded at build time; the server does not download updates or execute the
+third-party generator. The generator's license is in `internal/localweb/RULES-LICENSE.txt`.
+
+To replace the snapshot with an already available **local** JSON file, pass
+`--rules-file /path/to/rules.json` and restart. The file must contain
+`static_param`, `format`, `checksum_constant`, and nonempty
+`checksum_indexes`. Both `{}:{:x}`-style and `%s:%d`/`%s:%x`-style templates
+are accepted. A rules `app_token` is used only when the auth file has none.
+The supported `remove_headers` values are `user_id` and `user-id`. For the
+account check, those removal directives are currently ignored and the
+configured user ID is sent: this is an unverified compatibility attempt based
+on an observed browser request. Other OnlyFans endpoints may differ.
+Even with valid rules, authentication or OnlyFans changes can still cause
+rejection. A response error is not evidence of a secure or insecure paywall.
+
+On a failed account check, the diagnostic reports the HTTP status and a fixed
+category (for example, JSON error, HTML error, security challenge indication,
+a refresh-page message, or certain recognized service error codes). It never displays or logs the upstream error body,
+headers, arbitrary messages, or account credentials. These categories do not
+prove the cause; do not share raw browser requests, responses, or cookies.
+When an unambiguous `auth_id` cookie is present, status also reports whether
+it matches `auth_user_id`, without displaying either value. This is only a
+consistency check, not proof that either is correct.
+
+## Offline signature comparison
+
+The local browser page can compare this program's signer against a successful
+Firefox OnlyFans API request. In Firefox Network, select one successful request
+from the same test account. Paste its exact Request URL and its `time` and
+`sign` request-header values into the local page and click **Compare locally**.
+Use all three values from the same request. Only the URL, time and signature
+are submitted to the local server; no Cookie or other request headers are
+needed. The comparison makes no OnlyFans or other outbound request. The server
+returns only match/no-match and a fixed category (such as a differing hash or
+checksum); it does not return signature parts. It also checks whether the
+recorded request matches a guest ID of zero. The page clears the input fields
+after sending.
+
+Use the loopback page on a trusted computer: browser extensions and other local
+processes may be able to access sensitive inputs. These fields may include
+sensitive request information; never post them in chat or a bug report. A match
+means the local algorithm reproduced that particular recorded signature, not
+that the account check or current session will necessarily work. A mismatch
+could be stale rules, a different account, an incorrectly copied URL/time/sign,
+or a signing implementation error. This comparison is not exposed by Expo API.
 
 ## Security boundaries and limitations
 
-- Requests are limited to the fixed OnlyFans current-user endpoint. There is
-  no general-purpose proxy, remote shell, arbitrary URL input, or auth-file
-  upload in the browser interface.
+- Outbound requests are limited to the fixed OnlyFans current-user endpoint.
+  The offline signature comparison accepts an OnlyFans API URL solely as
+  signing input and never fetches it. There is no general-purpose proxy, remote
+  shell, or auth-file upload in the browser interface.
 - The browser server verifies the Host header and requires a same-origin POST
   for the account check. It does not authenticate other local programs.
 - The shared HTTP session automatically adds OnlyFans credentials **only** to

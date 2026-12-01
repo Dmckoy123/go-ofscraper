@@ -34,6 +34,8 @@ func Schema() []FieldRequirement {
 		{Name: "auth_x_bc", Label: "X-BC Token", Required: true},
 		{Name: "auth_user_id", Label: "User ID", Required: true},
 		{Name: "auth_app_token", Label: "App Token", Required: false},
+		{Name: "auth_x_hash", Label: "X-Hash", Required: false},
+		{Name: "auth_x_of_rev", Label: "X-OF-Rev", Required: false},
 	}
 }
 
