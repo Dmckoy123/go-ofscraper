@@ -2,11 +2,12 @@
 
 The file [`expo-snack/App.js`](../expo-snack/App.js) is a single-file Expo app
 for Expo Go (iOS/Android) and Snack's web preview. Copy its contents into
-Snack's `App.js`; it has no dependencies beyond React and React Native.
+Snack's `App.js`. Add `expo-video` in Snack's dependencies for video display;
+React and React Native are supplied by Snack.
 
-**Scope:** This is an account-connectivity diagnostic, not a complete port. The
-existing scraper commands and much of the DRM pipeline are placeholders, and
-are not available from the Snack. It cannot demonstrate that a paywall is
+**Scope:** This provides account connectivity and an experimental chat viewer,
+not a complete port. The existing scraper commands and much of the DRM pipeline
+are placeholders, and are not available from the Snack. It cannot demonstrate that a paywall is
 secure. This change does not rewrite or complete those features.
 
 Snack cannot execute Go. The Go backend must run separately on your computer;
@@ -26,7 +27,7 @@ Choose the computer's private IPv4 address on the same trusted network as your
 phone, for example `192.168.1.10`. `127.0.0.1` works only for a browser on the
 computer itself, not a phone. Do not forward this port on your router or expose
 it to the public internet. Anyone with the access token can trigger the account
-check and see its limited profile response.
+check, read conversations, and see media URLs and the profile response.
 
 Obtain a TLS certificate whose subject alternative name matches the **exact
 address or DNS name** used by the app, and whose issuer is trusted by each
@@ -98,3 +99,13 @@ an arbitrary proxy. These measures are not a guarantee against compromised
 clients, machines, local networks, or a malicious Snack. A failed check may be
 a TLS, browser, authentication, or signing issue, not evidence about paywall
 security.
+
+## Experimental test conversation
+
+The Snack has a conversation view for the other account's numeric ID. Add
+`expo-video` to the Snack dependencies to display video; photos use React
+Native Image. The backend must be restarted with Expo HTTPS mode. Authorized
+clients receive message text and sensitive media URLs; media load directly from
+`cdn2.onlyfans.com` on the client. Browser CORS, TLS, session requirements,
+video codecs, DRM, and CDN URL expiry may prevent playback. This feature has
+only been tested with fake data, not in Expo Go, Snack, or a live conversation.

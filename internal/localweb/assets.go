@@ -7,6 +7,10 @@ const indexHTML = `<!doctype html>
 <p>Use a test account that is authorized to access the creator content. This is an account connectivity check, not a scraper or a paywall security test.</p>
 <p id="status">Checking local configuration…</p><button id="check" type="button">Check account connection</button>
 <pre id="result"></pre>
+<section><h2>Test conversation</h2>
+<p>Enter the numeric ID of the other account. Only open conversations you are authorized to test. Photo/video URLs are sent to your browser and may grant access; keep them private. Media loads directly from the CDN.</p>
+<p><label>Other account ID <input id="chat-id" type="text" inputmode="numeric" autocomplete="off"></label> <button id="chat-load" type="button">Load messages</button></p>
+<p id="chat-status"></p><div id="chat-messages"></div><button id="chat-next" type="button" hidden>Load older messages</button></section>
 <section><h2>Compare a Firefox signature locally</h2>
 <p>This offline comparison does not contact OnlyFans. Use the URL, time, and sign from one successful Firefox API request. Keep these values private; paste them only into this local page, never in chat.</p>
 <p><label>Firefox request URL <input id="compare-url" type="password" autocomplete="off" spellcheck="false"></label></p>
@@ -36,6 +40,37 @@ button.addEventListener("click", async () => {
   } catch (_) { result.textContent = "Local request failed."; }
   button.disabled = false;
 });
+const chatId = document.getElementById("chat-id"), chatLoad = document.getElementById("chat-load"), chatNext = document.getElementById("chat-next"), chatMessages = document.getElementById("chat-messages"), chatStatus = document.getElementById("chat-status");
+let nextId = "", currentChat = "";
+async function loadChat(older) {
+  const id = chatId.value.trim();
+  if (!/^[1-9][0-9]{0,19}$/.test(id)) { chatStatus.textContent = "Enter the other account's numeric ID."; return; }
+  if (!older || id !== currentChat) { chatMessages.replaceChildren(); nextId = ""; }
+  currentChat = id; chatLoad.disabled = true; chatNext.hidden = true; chatStatus.textContent = "Loading messages…";
+  try {
+    const response = await fetch("/api/chat", {method: "POST", headers: {"Content-Type": "application/json", "X-Local-Request": "1"}, body: JSON.stringify({chat_id: id, before_id: older ? nextId : ""})});
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || "Chat request failed.");
+    for (const msg of body.messages) {
+      const article = document.createElement("article");
+      const heading = document.createElement("h3"); heading.textContent = "Message " + msg.id + (msg.created_at ? " · " + msg.created_at : ""); article.append(heading);
+      if (msg.text) { const text = document.createElement("p"); text.textContent = msg.text; article.append(text); }
+      for (const media of msg.media) {
+        if (media.state !== "available") { const p = document.createElement("p"); p.textContent = media.type + ": " + media.state; article.append(p); continue; }
+        const element = document.createElement(media.type === "photo" ? "img" : "video");
+        element.src = media.url; element.referrerPolicy = "no-referrer"; element.loading = "lazy"; element.width = 480;
+        if (media.type === "photo") element.alt = "Photo in message"; else { element.controls = true; element.preload = "metadata"; }
+        element.addEventListener("error", () => { const note = document.createElement("p"); note.textContent = "Media could not be displayed (the link may require additional authorization)."; element.replaceWith(note); });
+        article.append(element);
+      }
+      chatMessages.append(article);
+    }
+    nextId = body.next_id || ""; chatNext.hidden = !(body.has_more && nextId); chatStatus.textContent = body.messages.length ? "Messages loaded." : "No messages in this page.";
+  } catch (err) { chatStatus.textContent = err.message || "Chat request failed."; }
+  chatLoad.disabled = false;
+}
+chatLoad.addEventListener("click", () => loadChat(false));
+chatNext.addEventListener("click", () => loadChat(true));
 const compareButton = document.getElementById("compare"), compareResult = document.getElementById("compare-result");
 compareButton.addEventListener("click", async () => {
   const url = document.getElementById("compare-url"), time = document.getElementById("compare-time"), sign = document.getElementById("compare-sign");

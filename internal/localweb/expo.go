@@ -133,7 +133,7 @@ func (s *Server) expoHandler(token, origin string) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 		}
 		if r.Method == http.MethodOptions {
-			if requestOrigin == "" || (r.URL.Path != "/api/status" && r.URL.Path != "/api/check") {
+			if requestOrigin == "" || (r.URL.Path != "/api/status" && r.URL.Path != "/api/check" && r.URL.Path != "/api/chat") {
 				http.Error(w, "invalid preflight", http.StatusForbidden)
 				return
 			}
@@ -154,6 +154,11 @@ func (s *Server) expoHandler(token, origin string) http.Handler {
 		switch r.URL.Path {
 		case "/api/status":
 			s.status(w, r)
+		case "/api/chat":
+			copy := r.Clone(r.Context())
+			copy.Header.Set("Origin", "http://"+s.address)
+			copy.Header.Set("X-Local-Request", "1")
+			s.chat(w, copy)
 		case "/api/check":
 			// The common check handler requires the same-origin marker. This
 			// private adapter only supplies it after TLS/token/origin checks.

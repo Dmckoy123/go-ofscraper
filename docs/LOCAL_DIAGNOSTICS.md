@@ -1,9 +1,10 @@
 # Local browser diagnostics
 
-This is a small **account-connectivity diagnostic**, not a complete scraper or a
-paywall test. It runs a Go HTTP server on `127.0.0.1` on your computer. Your
-browser talks only to that server; when you click the check button, the server
-makes one HTTPS request to OnlyFans. OnlyFans is remote, so internet access is
+This is a small **account diagnostic and experimental test-conversation viewer**,
+not a complete scraper or a paywall test. It runs a Go HTTP server on
+`127.0.0.1` on your computer. When you click the account check or load a
+conversation, the server makes an HTTPS request to OnlyFans. Displayable media
+load directly from the CDN in the browser. OnlyFans is remote, so internet access is
 still required. Use only accounts and content you are authorized to test and
 check the platform's terms before automating requests.
 
@@ -96,7 +97,7 @@ or a signing implementation error. This comparison is not exposed by Expo API.
 
 ## Security boundaries and limitations
 
-- Outbound requests are limited to the fixed OnlyFans current-user endpoint.
+- Outbound API requests are limited to the fixed current-user endpoint and the selected numeric chat endpoint.
   The offline signature comparison accepts an OnlyFans API URL solely as
   signing input and never fetches it. There is no general-purpose proxy, remote
   shell, or auth-file upload in the browser interface.
@@ -118,3 +119,21 @@ or a signing implementation error. This comparison is not exposed by Expo API.
 - The interface reports a small subset of your account profile in the browser.
   Avoid screenshots or sharing the result. Source builds and all dependencies
   still require separate trust review.
+
+## Test conversation (experimental)
+
+Enter the **other account's numeric ID** on the local page and select Load
+messages. The backend requests one page of messages from that conversation;
+Load older messages requests another page. No messages are sent or modified.
+Only photos/videos explicitly marked viewable and accompanied by a recognized
+`files.full` or `files.source` URL on `https://cdn2.onlyfans.com` are shown.
+Locked, unknown, DRM-protected, or unsupported media are labeled rather than
+bypassed. Playback is not guaranteed: signed URLs, cookies, formats, CDN hosts,
+or the current API response may differ. This is untested against a live chat.
+
+Chat text, IDs, and signed media URLs are returned to the local browser and
+held in memory, not intentionally stored or logged. Treat them as private.
+Images/videos load **directly from the CDN in the browser**, not through the Go
+server; the browser (including extensions) and CDN can see the URL, and its
+session, referrer, and network policy may affect playback. Do not paste session
+values or signed URLs into bug reports. Only test content the account can access.

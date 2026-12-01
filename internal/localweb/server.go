@@ -143,11 +143,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/app.js", s.script)
 	mux.HandleFunc("/api/status", s.status)
 	mux.HandleFunc("/api/check", s.check)
+	mux.HandleFunc("/api/chat", s.chat)
 	mux.HandleFunc("/api/compare-signature", s.compareSignature)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' https://cdn2.onlyfans.com; media-src 'self' https://cdn2.onlyfans.com; style-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 		if r.Host != s.address {
 			http.Error(w, "invalid host", http.StatusForbidden)
 			return
