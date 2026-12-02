@@ -222,15 +222,20 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/chat-unpaid-test" {
-		probeLockedMedia(r.Context(), &page, newUnpaidProbeClient())
+		probeLockedMedia(r.Context(), &page, newUnpaidProbeClient(s.inspectionProxy))
 	}
 	writeJSON(w, http.StatusOK, page)
 }
 
 // A deliberately credential-free client: do not follow redirects or use a
-// proxy, cookie jar, or authenticated session. Never log URL or errors.
-func newUnpaidProbeClient() *http.Client {
-	return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil, DisableCompression: true},
+// cookie jar or authenticated session. An explicit inspection proxy can see
+// and modify the request; never log URLs or error details ourselves.
+func newUnpaidProbeClient(proxy *url.URL) *http.Client {
+	var proxyFunc func(*http.Request) (*url.URL, error)
+	if proxy != nil {
+		proxyFunc = http.ProxyURL(proxy)
+	}
+	return &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: proxyFunc, DisableCompression: true},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 

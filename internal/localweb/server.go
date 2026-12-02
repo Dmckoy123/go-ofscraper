@@ -31,10 +31,11 @@ const meURL = "https://onlyfans.com/api2/v2/users/me"
 // Server never accepts account credentials from the browser or forwards an
 // arbitrary upstream URL. The local-only comparison accepts a recorded signature.
 type Server struct {
-	address     string
-	credentials *auth.Data
-	rules       *auth.SignatureParams
-	session     sessionClient
+	address         string
+	credentials     *auth.Data
+	rules           *auth.SignatureParams
+	session         sessionClient
+	inspectionProxy *url.URL
 }
 
 type sessionClient interface {
@@ -130,12 +131,17 @@ func Listen(port string, authPath, rulesPath, inspectionProxy string) error {
 		return err
 	}
 	if inspectionProxy != "" {
+		proxyURL, err := gohttp.LocalProxyURL(inspectionProxy)
+		if err != nil {
+			return err
+		}
 		proxied, err := gohttp.NewWithLocalProxy(s.credentials, inspectionProxy)
 		if err != nil {
 			return err
 		}
 		_ = s.session.Close()
 		s.session = proxied
+		s.inspectionProxy = proxyURL
 		fmt.Println("WARNING: Local inspection proxy can read and modify requests, credentials, and responses.")
 	}
 	defer s.session.Close()

@@ -146,14 +146,17 @@ conversation containing content you own. The server examines only the fields
 `files.full.url` and `files.source.url` on items whose `canView` is false. If
 one is present on the exact allowed CDN host, it makes an unauthenticated range
 request for the first byte (up to five per page); the server reads at most one
-byte and discards it. It does not follow redirects, send the account's cookies,
-log URLs, or save media. The CDN may still see the URL and your IP address.
+byte and discards it. The probe does not follow redirects, send the account's
+cookies, log URLs, or save media. If inspection proxying is enabled, the proxy
+can see and store the URL or response and may change the request. The CDN may
+still see the URL and your IP address.
 
 For each locked item, the result displays whether a non-null `files.drm` field
 was present, and for each HTTP response it shows the numeric status. Missing
 metadata does not prove DRM is absent; presence does not establish that DRM is
 active or identify its scheme. The status alone does not prove why access was
-denied. No raw headers or response bodies from the media probe are displayed or logged.
+denied. The Go diagnostic does not display or log raw media-probe headers or bodies; an
+inspection proxy may capture them.
 
 A media-type response with a byte is evidence that *some* media bytes were
 returned without account credentials, not proof that it is the original, full
@@ -175,10 +178,13 @@ inspection proxy such as ZAP, run it on loopback and start the local server:
 
 Only an HTTP proxy on `127.0.0.1` with an explicit port is accepted. The Go
 server's account and chat API requests go through it; if it is unavailable,
-requests fail rather than falling back to a direct connection. The browser's
-CDN image/video requests and the separate one-byte unpaid-media probe do not
-use this setting. Firefox would need its own proxy configuration to inspect its
-traffic.
+requests fail rather than falling back to a direct connection. The separate
+one-byte unpaid-media probe also uses this proxy when enabled. ZAP can modify
+that probe and could add credentials or buffer more data than requested, so a
+proxied result is not independent proof of credential-free access; test with
+proxying off for a clean comparison. The browser's CDN image/video requests and
+local browser-to-Go requests do not use this setting. Firefox would need its
+own proxy configuration to inspect its traffic, including loopback requests.
 
 The proxy can read and alter session credentials, signed URLs, messages, and
 responses, and may store them. Use only a trusted local ZAP installation, keep

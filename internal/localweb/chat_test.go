@@ -233,3 +233,31 @@ func TestLockedDRMIndicatorIsOptInAndDoesNotLeak(t *testing.T) {
 		t.Fatal("DRM data leaked")
 	}
 }
+
+func TestUnpaidProbeUsesOnlyOptInProxy(t *testing.T) {
+	// A local fake proxy rejects CONNECT and never contacts the target.
+	calls := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != http.MethodConnect || r.Host != "cdn2.onlyfans.com:443" || r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" {
+			t.Error("unexpected CONNECT or credentials")
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer proxy.Close()
+	proxyURL, err := gohttp.LocalProxyURL(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := newUnpaidProbeClient(proxyURL)
+	defer client.CloseIdleConnections()
+	if got := probeUnpaid(context.Background(), client, "https://cdn2.onlyfans.com/test", "video"); got != "request failed; inconclusive" {
+		t.Fatalf("unexpected result: %s", got)
+	}
+	if calls != 1 {
+		t.Fatalf("proxy calls = %d", calls)
+	}
+	if newUnpaidProbeClient(nil).Transport.(*http.Transport).Proxy != nil {
+		t.Fatal("default probe unexpectedly uses proxy")
+	}
+}
