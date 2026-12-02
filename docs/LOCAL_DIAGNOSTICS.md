@@ -163,3 +163,27 @@ are inconclusive; this does not exercise DRM manifests, license systems,
 previews, alternate APIs, or other client techniques. The upstream schema may
 change. Do not share signed URLs, cookies, or raw responses when reporting a
 result. This test does not purchase or unlock content.
+
+### Inspect the backend with a local proxy
+
+The Go session does not read `HTTP_PROXY` or `HTTPS_PROXY`. To opt in to an
+inspection proxy such as ZAP, run it on loopback and start the local server:
+
+```sh
+./bin/gofscraper serve --inspect-proxy http://127.0.0.1:8090
+```
+
+Only an HTTP proxy on `127.0.0.1` with an explicit port is accepted. The Go
+server's account and chat API requests go through it; if it is unavailable,
+requests fail rather than falling back to a direct connection. The browser's
+CDN image/video requests and the separate one-byte unpaid-media probe do not
+use this setting. Firefox would need its own proxy configuration to inspect its
+traffic.
+
+The proxy can read and alter session credentials, signed URLs, messages, and
+responses, and may store them. Use only a trusted local ZAP installation, keep
+its listener private, and do not share its session or reports. Avoid active
+scanning of third-party infrastructure without authorization. HTTPS interception
+requires the ZAP CA to be trusted by **the Ubuntu system trust store used by Go**;
+trusting it only in Firefox may not be enough. Never disable TLS verification;
+remove the inspection CA from the system trust store when no longer needed.

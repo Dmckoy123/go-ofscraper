@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	stdhttp "net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -137,5 +138,97 @@ func TestFullCookieHeaderScopedToOnlyFans(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Close()
+	}
+}
+
+func TestLocalInspectionProxyValidation(t *testing.T) {
+	for _, tc := range []struct {
+		raw string
+		ok  bool
+	}{
+		{"http://127.0.0.1:8090", true},
+		{"http://127.0.0.1:0", false},
+		{"http://127.0.0.1:65536", false},
+		{"https://127.0.0.1:8090", false},
+		{"http://127.0.0.1", false},
+		{"http://localhost:8090", false},
+		{"http://192.168.1.3:8090", false},
+		{"http://127.0.0.1:8090/path", false},
+		{"http://u:p@127.0.0.1:8090", false},
+		{"http://127.0.0.1:8090?x=1", false},
+	} {
+		s, err := NewWithLocalProxy(nil, tc.raw)
+		if (err == nil) != tc.ok {
+			t.Errorf("%q accepted=%v", tc.raw, err == nil)
+		}
+		if s != nil {
+			s.Close()
+		}
+	}
+}
+
+func TestLocalInspectionProxyRoutesWithoutCredentialsToOtherOrigin(t *testing.T) {
+	calls := 0
+	proxy := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		calls++
+		if r.URL.String() != "http://test.invalid/example" || r.Header.Get("Cookie") != "" || r.Header.Get("X-Bc") != "" {
+			t.Error("unexpected target or credentials")
+		}
+		w.WriteHeader(stdhttp.StatusOK)
+		_, _ = io.WriteString(w, "fake")
+	}))
+	defer proxy.Close()
+	s, err := NewWithLocalProxy(&auth.Data{Cookie: "secret", XBC: "secret"}, proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.rateLimit.enabled = false
+	resp, err := s.Do(context.Background(), NewRequest("http://test.invalid/example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Close()
+	if calls != 1 {
+		t.Fatalf("proxy calls = %d", calls)
+	}
+}
+
+func TestDefaultSessionDoesNotUseEnvironmentProxy(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://127.0.0.1:8090")
+	s := New(nil)
+	defer s.Close()
+	if s.client.Transport.(*stdhttp.Transport).Proxy != nil {
+		t.Fatal("environment proxy unexpectedly enabled")
+	}
+}
+
+func TestLocalInspectionProxyHTTPSConnectAndFailure(t *testing.T) {
+	calls := 0
+	proxy := httptest.NewServer(stdhttp.HandlerFunc(func(w stdhttp.ResponseWriter, r *stdhttp.Request) {
+		calls++
+		if r.Method != stdhttp.MethodConnect || r.Host != "test.invalid:443" {
+			t.Error("expected HTTPS CONNECT through proxy")
+		}
+		w.WriteHeader(stdhttp.StatusForbidden)
+	}))
+	proxyURL := proxy.URL
+	s, err := NewWithLocalProxy(nil, proxyURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	s.rateLimit.enabled = false
+	if resp, err := s.Do(context.Background(), NewRequest("https://test.invalid/test")); err == nil {
+		resp.Close()
+		t.Fatal("rejected CONNECT unexpectedly succeeded")
+	}
+	if calls != 1 {
+		t.Fatalf("CONNECT calls = %d", calls)
+	}
+	proxy.Close()
+	if resp, err := s.Do(context.Background(), NewRequest("https://test.invalid/test")); err == nil {
+		resp.Close()
+		t.Fatal("unavailable proxy unexpectedly succeeded")
 	}
 }

@@ -119,7 +119,7 @@ func parseRules(r io.Reader) (*auth.SignatureParams, error) {
 }
 
 // Listen binds only to IPv4 loopback, including when port zero is requested.
-func Listen(port string, authPath, rulesPath string) error {
+func Listen(port string, authPath, rulesPath, inspectionProxy string) error {
 	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", port))
 	if err != nil {
 		return err
@@ -128,6 +128,15 @@ func Listen(port string, authPath, rulesPath string) error {
 	s, err := New(listener.Addr().String(), authPath, rulesPath)
 	if err != nil {
 		return err
+	}
+	if inspectionProxy != "" {
+		proxied, err := gohttp.NewWithLocalProxy(s.credentials, inspectionProxy)
+		if err != nil {
+			return err
+		}
+		_ = s.session.Close()
+		s.session = proxied
+		fmt.Println("WARNING: Local inspection proxy can read and modify requests, credentials, and responses.")
 	}
 	defer s.session.Close()
 	fmt.Printf("Local diagnostics: http://%s/\n", listener.Addr())
