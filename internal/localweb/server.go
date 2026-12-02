@@ -31,10 +31,11 @@ const meURL = "https://onlyfans.com/api2/v2/users/me"
 // Server never accepts account credentials from the browser or forwards an
 // arbitrary upstream URL. The local-only comparison accepts a recorded signature.
 type Server struct {
-	address     string
-	credentials *auth.Data
-	rules       *auth.SignatureParams
-	session     sessionClient
+	address         string
+	credentials     *auth.Data
+	rules           *auth.SignatureParams
+	session         sessionClient
+	inspectionProxy *url.URL
 }
 
 type sessionClient interface {
@@ -119,7 +120,7 @@ func parseRules(r io.Reader) (*auth.SignatureParams, error) {
 }
 
 // Listen binds only to IPv4 loopback, including when port zero is requested.
-func Listen(port string, authPath, rulesPath string) error {
+func Listen(port string, authPath, rulesPath, inspectionProxy string) error {
 	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", port))
 	if err != nil {
 		return err
@@ -128,6 +129,20 @@ func Listen(port string, authPath, rulesPath string) error {
 	s, err := New(listener.Addr().String(), authPath, rulesPath)
 	if err != nil {
 		return err
+	}
+	if inspectionProxy != "" {
+		proxyURL, err := gohttp.LocalProxyURL(inspectionProxy)
+		if err != nil {
+			return err
+		}
+		proxied, err := gohttp.NewWithLocalProxy(s.credentials, inspectionProxy)
+		if err != nil {
+			return err
+		}
+		_ = s.session.Close()
+		s.session = proxied
+		s.inspectionProxy = proxyURL
+		fmt.Println("WARNING: Local inspection proxy can read and modify requests, credentials, and responses.")
 	}
 	defer s.session.Close()
 	fmt.Printf("Local diagnostics: http://%s/\n", listener.Addr())
@@ -143,11 +158,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/app.js", s.script)
 	mux.HandleFunc("/api/status", s.status)
 	mux.HandleFunc("/api/check", s.check)
+	mux.HandleFunc("/api/chat", s.chat)
+	mux.HandleFunc("/api/chat-unpaid-test", s.chat)
 	mux.HandleFunc("/api/compare-signature", s.compareSignature)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' https://cdn2.onlyfans.com; media-src 'self' https://cdn2.onlyfans.com; style-src 'self'; base-uri 'none'; frame-ancestors 'none'")
 		if r.Host != s.address {
 			http.Error(w, "invalid host", http.StatusForbidden)
 			return

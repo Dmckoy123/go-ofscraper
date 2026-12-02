@@ -12,8 +12,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -76,6 +78,35 @@ func New(authData *auth.Data) *SessionManager {
 		rateLimit: NewRateLimiter(env.RateLimitEnabled()),
 		sleeper:   NewAdaptiveSleeper(),
 	}
+}
+
+// LocalProxyURL validates an explicit loopback HTTP inspection proxy. Proxy
+// environment variables are ignored; no remote host or credentials are allowed.
+func LocalProxyURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
+		return nil, fmt.Errorf("inspection proxy must be http://127.0.0.1:PORT")
+	}
+	host, port, err := net.SplitHostPort(u.Host)
+	if err != nil || host != "127.0.0.1" {
+		return nil, fmt.Errorf("inspection proxy must be http://127.0.0.1:PORT")
+	}
+	p, err := strconv.Atoi(port)
+	if err != nil || p < 1 || p > 65535 {
+		return nil, fmt.Errorf("inspection proxy must use a valid port")
+	}
+	return u, nil
+}
+
+// NewWithLocalProxy opts the session into the explicitly validated local proxy.
+func NewWithLocalProxy(authData *auth.Data, raw string) (*SessionManager, error) {
+	u, err := LocalProxyURL(raw)
+	if err != nil {
+		return nil, err
+	}
+	s := New(authData)
+	s.client.Transport.(*http.Transport).Proxy = http.ProxyURL(u)
+	return s, nil
 }
 
 // isAuthOrigin deliberately excludes subdomains and non-standard ports.

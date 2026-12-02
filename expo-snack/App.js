@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
 
 // Allow only HTTPS with an explicit port and a plain IPv4 address or DNS
 // hostname. Never enter a token unless you trust the URL and its operator.
@@ -28,6 +30,12 @@ function localEndpoint(value) {
   return `https://${host}:${Number(match[2])}`;
 }
 
+// expo-video must be added to the Snack's dependencies.
+function ChatVideo({ url }) {
+  const player = useVideoPlayer(url, (p) => { p.loop = false; });
+  return <VideoView player={player} style={{ width: '100%', height: 260 }} nativeControls />;
+}
+
 export default function App() {
   const [endpoint, setEndpoint] = useState('');
   const [token, setToken] = useState('');
@@ -35,8 +43,10 @@ export default function App() {
   const [profile, setProfile] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [chatId, setChatId] = useState('');
+  const [chat, setChat] = useState(null);
 
-  async function request(path, method) {
+  async function request(path, method, payload) {
     const base = localEndpoint(endpoint);
     if (!base) throw new Error('Enter an HTTPS address using the exact trusted address and port printed by your local server.');
     const secret = token.trim();
@@ -45,7 +55,8 @@ export default function App() {
     try {
       response = await fetch(base + path, {
         method,
-        headers: { Authorization: `Bearer ${secret}` },
+        headers: { Authorization: `Bearer ${secret}`, ...(payload ? { 'Content-Type': 'application/json' } : {}) },
+        body: payload ? JSON.stringify(payload) : undefined,
         credentials: 'omit',
         redirect: 'error',
       });
@@ -73,8 +84,19 @@ export default function App() {
     finally { setBusy(false); }
   }
 
+  async function loadChat(older) {
+    const id = chatId.trim();
+    if (!/^[1-9][0-9]{0,19}$/.test(id)) { setError('Enter the other account’s numeric ID.'); return; }
+    setBusy(true); setError('');
+    try {
+      const page = await request('/api/chat', 'POST', { chat_id: id, before_id: older && chat ? chat.next_id || '' : '' });
+      setChat((previous) => older && previous ? { ...page, messages: [...previous.messages, ...page.messages] } : page);
+    } catch (err) { setError(err.message || 'Chat request failed.'); }
+    finally { setBusy(false); }
+  }
+
   function disconnect() {
-    setToken(''); setStatus(null); setProfile(null); setError('');
+    setToken(''); setStatus(null); setProfile(null); setChat(null); setChatId(''); setError('');
   }
 
   return (
@@ -115,6 +137,23 @@ export default function App() {
                 <Text style={styles.buttonText}>Check OnlyFans account</Text>
               </Pressable>
               <Pressable accessibilityRole="button" onPress={disconnect} disabled={busy} style={styles.secondary}><Text style={styles.secondaryText}>Disconnect and clear token</Text></Pressable>
+            </View>
+          ) : null}
+          {status && status.auth_loaded ? (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Test conversation</Text>
+              <Text style={styles.hint}>Use the other account's numeric ID. Media URLs are sensitive and load directly from the CDN.</Text>
+              <TextInput accessibilityLabel="Other account ID" style={styles.input} value={chatId} onChangeText={(v) => { setChatId(v); setChat(null); }} keyboardType="number-pad" placeholder="Other account ID" editable={!busy} />
+              <Pressable accessibilityRole="button" onPress={() => loadChat(false)} disabled={busy} style={styles.button}><Text style={styles.buttonText}>Load messages</Text></Pressable>
+              {chat && chat.messages.length === 0 ? <Text>No messages in this page.</Text> : null}
+              {chat && chat.messages.map((msg) => (
+                <View key={msg.id} style={styles.card}>
+                  <Text style={styles.label}>Message {msg.id}{msg.created_at ? ` · ${msg.created_at}` : ''}</Text>
+                  {msg.text ? <Text>{msg.text}</Text> : null}
+                  {msg.media.map((media, i) => media.state !== 'available' ? <Text key={`${media.id}-${i}`}>{media.type}: {media.state}</Text> : media.type === 'photo' ? <Image key={`${media.id}-${i}`} source={{ uri: media.url }} style={{ width: '100%', height: 260 }} resizeMode="contain" /> : <ChatVideo key={`${media.id}-${i}`} url={media.url} />)}
+                </View>
+              ))}
+              {chat && chat.has_more && chat.next_id ? <Pressable accessibilityRole="button" onPress={() => loadChat(true)} disabled={busy} style={styles.secondary}><Text style={styles.secondaryText}>Load older messages</Text></Pressable> : null}
             </View>
           ) : null}
           {profile ? (

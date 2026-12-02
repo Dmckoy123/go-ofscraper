@@ -1,0 +1,6 @@
+{
+  "urls": [
+    "https://onlyfans.com/api2/v2/chats/REPLACE_WITH_OWN_CONVERSATION_ID/messages?limit=50&order=desc&skip_users=all&skip_users_dups=1",
+    "https://onlyfans.com/api2/v2/chats/REPLACE_WITH_OWN_SECOND_CONVERSATION_ID/messages?limit=50&order=desc&skip_users=all&skip_users_dups=1"
+  ]
+}
